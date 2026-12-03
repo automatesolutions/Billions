@@ -651,3 +651,78 @@ export interface ScanStatus {
   errors: string[];
   estimate: ScanEstimate;
 }
+
+// ---------------------------------------------------------------- slow bad news
+
+export type SlowBadNewsGroup = 'slow' | 'sudden' | 'all';
+export type SlowBadNewsState = 'too_early' | 'not_significant' | 'paper_test';
+
+/** Hedged paper-short results for one set of months: short the group, buy the benchmark, after costs. */
+export interface SlowBadNewsSummary {
+  periods: number;
+  /** Average net per month, in percent. */
+  mean_pct: number | null;
+  low_pct: number | null;
+  high_pct: number | null;
+  win_rate: number | null;
+  /** How far the group fell behind the benchmark on average, before any cost: what skipping it saved you. */
+  avoided_pct: number | null;
+  avg_size: number | null;
+  start: string | null;
+  end: string | null;
+}
+
+export interface SlowBadNewsVariant {
+  key: string;
+  lookback_days: number;
+  group: SlowBadNewsGroup;
+  primary: boolean;
+  in_sample: SlowBadNewsSummary;
+  out_of_sample: SlowBadNewsSummary & { p_value: number | null; beats_random: number | null };
+  /** Average group-minus-benchmark path on the newest months, day 0 = entry, with a 95% band. */
+  path: { day: number; excess_pct: number | null; low_pct: number | null; high_pct: number | null }[];
+  series: { date: string; net_pct: number | null; size: number; out_of_sample: boolean }[];
+  fdr: { q_value: number; passes: boolean; q: number; versions: number } | null;
+  verdict: { state: SlowBadNewsState; reasons: string[] };
+}
+
+export interface SlowBadNewsRow {
+  ticker: string;
+  group: 'slow' | 'sudden';
+  past_return_pct: number;
+  /** Information discreteness: share of up days minus share of down days for a loser. Lower is a steadier slide. */
+  id: number;
+  price: number;
+  dollar_volume: number;
+}
+
+export interface SlowBadNewsOk {
+  status: 'ok';
+  price_date: string;
+  history_start: string;
+  symbols: number;
+  benchmark: string;
+  rules: {
+    lookbacks: number[];
+    hold_days: number;
+    delay_days: number;
+    loser_share: number;
+    min_price: number;
+    min_dollar_volume: number;
+    in_sample_share: number;
+    min_oos_periods: number;
+    random_draws: number;
+  };
+  costs: { stock_bps: number; hedge_bps: number; borrow_pct_year: number; per_period_pct: number };
+  primary: string;
+  variants: SlowBadNewsVariant[];
+  today: SlowBadNewsRow[];
+  computed_at?: string | null;
+}
+
+export type SlowBadNewsResponse = SlowBadNewsOk | { status: 'not_run' };
+
+export type SlowBadNewsStock =
+  | { status: 'not_run'; ticker: string }
+  | ({ status: 'ok'; ticker: string; listed: false; price_date: string })
+  | (SlowBadNewsRow & { status: 'ok'; listed: true; price_date: string });

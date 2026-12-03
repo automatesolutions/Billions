@@ -81,6 +81,10 @@ class Settings(BaseSettings):
     LEAD_LAG_DAYS: int = 60
     LEAD_LAG_MAX_WATCHLIST: int = 50
 
+    # Slow bad news: weekly run after the close over the NASDAQ universe, and years of free Yahoo history.
+    SLOW_BAD_NEWS_SCHEDULER: bool = True
+    SLOW_BAD_NEWS_YEARS: int = 10
+
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def _split_origins(cls, value):

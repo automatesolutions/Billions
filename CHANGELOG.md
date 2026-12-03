@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - paper bot and lead-lag research
 
+### Added: slow bad news
+- **Slow bad news** (`/quant/slow-bad-news`, `GET /api/v1/slow-bad-news`, `GET /api/v1/slow-bad-news/stock/{ticker}`): tests whether stocks that slide on many small down days keep falling behind SPY ("frog in the pan", Da, Gurun, and Warachka, 2014). It uses 10 years of free Yahoo daily closes for the NASDAQ universe.
+  - The losers are the bottom 20% by 3- or 6-month return, screened at $3 and $15M a day. The information-discreteness "slide score" splits them into slow slides and sudden drops, which gives 6 versions. The main test is the 3-month slow slide, set before looking.
+  - Entry is one day late, with a 21-day hold, and months never overlap. The test is a hedged paper-short after costs (10 bps stock, 2 bps SPY, 0.5% a year borrow), plus an avoid-list view before costs.
+  - Checks: a 70/30 split by month, a 95% interval, a one-sided p-value, 1,000 random groups of the same size, a steady-result check on the older months, and Benjamini-Hochberg across the 6 versions (q = 0.10). Verdicts are *Too early to tell* (fewer than 20 newest months), *Not significant after costs*, or *Paper test only*, with plain reasons.
+  - First real run: every version is *Not significant after costs*. Slow slides beat sudden drops, but the main test's interval includes zero and it lost money on the older months.
+- **Page:** the main test's verdict and numbers with meanings, a table of all 6 versions, the average path after entry against the break-even line with a 95% band, every month after costs, and this week's list with slide scores.
+- **Guide:** an avoid list by default, with the hedged paper-short opt-in. It says *Paper trades only*, warns that a short's loss has no cap, and has no Bot link.
+- **Quant:** each `/quant/{TICKER}` page says whether the stock is on the slow-slide list, and `/quant` links to the new page.
+- **Weekly job and storage:** a weekly job after the close plus 40 minutes, guarded by a lock (`SLOW_BAD_NEWS_SCHEDULER`, `SLOW_BAD_NEWS_YEARS`), and a new table `slow_bad_news_runs`. There's no endpoint that starts a download. The hand-run script refuses `data/billions.db`.
+- **Methodology:** a new section "How slow bad news is tested", a limit on survivorship and borrow fees, and 12 new definitions.
+- **Tests:** `api/tests/test_slow_bad_news.py`, `test_slow_bad_news_eval.py`, and `web/__tests__/slow-bad-news.test.tsx`. They include planted slides that pass, and noise, an edge smaller than the cost, and a short history, which fail with plain reasons. Totals: pytest 334, vitest 121.
+- `HonestyBanner` takes an optional summary, so each strategy can word its verdict in its own terms.
+
 ### Added
 - **Paper bot** (`/bot`, `/api/v1/bot/{info,strategies,status,start,stop,kill}`): runs a strategy against an Alpaca paper account only. `paper_broker.py` refuses any trading URL except `https://paper-api.alpaca.markets`, at start and before every request. Off unless `BOT_ENABLED=true`; `BOT_ADMIN_TOKEN` protects the endpoints with an `X-Bot-Token` header.
 - **Strategies:** a pluggable interface, a moving-average crossover on Polygon bars, and lead-lag on a real-time trade stream (Alpaca IEX by default, Polygon only with `POLYGON_REALTIME=true`). Lead-lag has take profit, stop loss, a time exit, a cooldown, and a timing log (leader move, signal, order, fill, slippage) for every trade.

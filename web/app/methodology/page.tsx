@@ -14,6 +14,7 @@ const SECTIONS = [
   { id: 'validation', title: 'How the models are checked' },
   { id: 'quant', title: 'How the Quant page works' },
   { id: 'lead-lag', title: 'How lead-lag is measured' },
+  { id: 'slow-bad-news', title: 'How slow bad news is tested' },
   { id: 'limits', title: 'Limits of the data' },
 ];
 
@@ -231,6 +232,61 @@ export default function MethodologyPage() {
         </p>
       </Section>
 
+      <Section id="slow-bad-news" title="How slow bad news is tested">
+        <p>
+          The idea: people don&apos;t like to believe bad news, so they underreact when it arrives a little at a time. A stock
+          that falls on many small down days may keep falling behind, while one that drops on a few big days gets noticed and
+          priced faster. This follows a published finding called &ldquo;frog in the pan&rdquo; (Da, Gurun, and Warachka, 2014).
+        </p>
+        <p>
+          We test it on 10 years of free daily closes from Yahoo for every stock listed on NASDAQ today, against SPY. The rules
+          were set before we looked at the data, and the main test is the 3-month slow slide. The run repeats once a week after
+          the close.
+        </p>
+        <dl className="flex flex-col gap-xs">
+          <Term name="Losers and screens">
+            On each formation day, we take stocks that cost at least $3, trade a median of at least $15M a day over 20 sessions,
+            and have no gaps in the window. The losers are the bottom 20% by return over the lookback (3 or 6 months), and only
+            those that actually fell.
+          </Term>
+          <Term name="Slide score">
+            For a falling stock, the share of up days minus the share of down days over the lookback. A stock that fell on many
+            small down days scores low. The half of the losers with the lowest score is the <strong>slow slide</strong> group.
+            The other half is the <strong>sudden drop</strong> group.
+          </Term>
+          <Term name="Timing">
+            Each group is entered at the close one trading day after the formation day, so nothing uses a price you couldn&apos;t
+            have seen. It&apos;s held 21 trading days, about one month. Months never overlap, so each one is an independent test.
+            A stock with missing prices keeps its last close.
+          </Term>
+          <Term name="Hedged paper-short and costs">
+            The test shorts the group in equal dollars and buys SPY for the same total, so a market move mostly cancels out. Each
+            month pays 0.10% for the stock&apos;s round trip, 0.02% for SPY&apos;s, and borrow at 0.5% a year, about 0.16% in
+            all. The avoid-list result is the same gap before any cost: what skipping the group would have saved.
+          </Term>
+          <Term name="Older and newest months">
+            The oldest 70% of the months are a first look. The newest 30% judge. We need at least 20 newest months before we
+            judge at all.
+          </Term>
+          <Term name="Honesty checks">
+            On the newest months, the average after costs must be above zero, and its 95% interval must not include zero. The
+            older months must not have lost money, so the result is steady. The group must do worse than at least 95% of 1,000
+            random groups of the same size drawn from the same stocks. Last, it must pass after we correct for the 6 versions we
+            tested (2 lookbacks times 3 groups) with the Benjamini-Hochberg method at q = 0.10.
+          </Term>
+          <Term name="Verdict">
+            <strong>Too early to tell</strong> means fewer than 20 newest months. <strong>Not significant after costs</strong>{' '}
+            means at least one check failed, and the page lists which. <strong>Paper test only</strong> means every check
+            passed. The page leads with the main test, not with whichever version looks best.
+          </Term>
+        </dl>
+        <p>
+          The page offers the list two ways. The default is an avoid list: stocks to skip before you paper-buy. The hedged
+          paper-short is opt-in. Neither links to the Bot page. You place any paper order yourself, and nothing here places a
+          real one.
+        </p>
+      </Section>
+
       <Section id="limits" title="Limits of the data">
         <ul className="flex list-disc flex-col gap-xxs pl-sm">
           <li>
@@ -259,6 +315,11 @@ export default function MethodologyPage() {
             The outlier table is replaced on every scan, so we keep no history of past outliers to test against. The universe is
             today&apos;s NASDAQ listings, so stocks that were delisted are missing (survivorship). For both reasons, we
             haven&apos;t measured whether following or fading an outlier makes money.
+          </li>
+          <li>
+            Slow bad news uses today&apos;s NASDAQ list for all 10 years, so stocks delisted since then are missing. Some fell
+            further before they left, and some were bought out at a premium, so the bias can go either way. Borrow fees for
+            hard-to-borrow stocks can be far above the 0.5% a year we assume.
           </li>
           <li>
             Lead-lag uses minute bars. The free Alpaca feed shows IEX trades only, a small share of all volume, so a price can

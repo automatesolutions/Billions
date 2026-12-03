@@ -153,3 +153,15 @@ class LeadLagWatch(Base):
     ticker_a = Column(String(10))
     ticker_b = Column(String(10))
     created_at = Column(DateTime, default=utcnow_naive)
+
+
+class SlowBadNewsRun(Base):
+    """One weekly slow-bad-news run. `payload` holds every version, its verdict, and that day's list."""
+
+    __tablename__ = "slow_bad_news_runs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    price_date = Column(Date, index=True)
+    verdict = Column(String(16))  # the primary version's state
+    payload = Column(JSON)
+    computed_at = Column(DateTime, default=utcnow_naive)

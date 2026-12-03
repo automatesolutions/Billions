@@ -19,6 +19,7 @@ import { quantGuide } from '@/lib/quant-guide';
 import { PAPER_CAVEAT, PAPER_ONLY } from '@/lib/paper';
 import { LiveChart } from '@/components/charts/live-chart';
 import { TrackingTape } from '@/components/quant/tracking-tape';
+import { SlowSlideNote } from '@/components/quant/slow-slide-note';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PageHead } from '@/components/ui/page-head';
@@ -86,6 +87,7 @@ export function QuantView({ initial }: { initial: QuantResponse }) {
           <WorkingPanel data={data} onChange={reload} />
           <BacktestPanel data={data} />
           <HowPanel data={data} />
+          <SlowSlideNote ticker={data.ticker} />
           <Limits caveats={data.caveats} />
         </>
       ) : (

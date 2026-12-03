@@ -4,7 +4,7 @@
  * doesn't say, where that matters. `anchor`: the /methodology section that explains it in full.
  */
 
-export type MethodologyAnchor = 'outliers' | 'analysis' | 'validation' | 'quant' | 'lead-lag' | 'limits';
+export type MethodologyAnchor = 'outliers' | 'analysis' | 'validation' | 'quant' | 'lead-lag' | 'slow-bad-news' | 'limits';
 
 export interface Definition {
   term: string;
@@ -112,6 +112,79 @@ export const DEFINITIONS = {
     means: 'Too early to tell, Not significant after costs, or Paper test only. Only a pair that passes every check gets Paper test only.',
     notMeans: "Paper test only isn't proof the pair makes money. It means a paper test is worth running.",
     anchor: 'lead-lag',
+  },
+
+  // ---------------------------------------------------------------- slow bad news
+  'sbn.pastReturn': {
+    term: 'Past return',
+    means: "The stock's return over the lookback, ending at the last close.",
+    notMeans: 'A big fall on its own is not the signal. How the fall happened is.',
+    anchor: 'slow-bad-news',
+  },
+  'sbn.slideScore': {
+    term: 'Slide score',
+    means: 'For a falling stock, the share of up days minus the share of down days. The lower it is, the more the fall came in many small steps.',
+    notMeans: "It doesn't say how far the stock fell. A stock can fall a lot on a few days and still score near zero.",
+    anchor: 'slow-bad-news',
+  },
+  'sbn.group': {
+    term: 'Group',
+    means: 'Slow slide is the half of the biggest losers with the lowest slide score. Sudden drop is the other half.',
+    notMeans: 'Being on the slow-slide list is a flag to look closer, not a forecast for one stock.',
+    anchor: 'slow-bad-news',
+  },
+  'sbn.net': {
+    term: 'Net a month',
+    means: 'The average result of a hedged paper-short held one month: short the group in equal dollars, buy SPY for the same total, and pay the costs.',
+    notMeans: 'Months swing widely, so an average over a few dozen months can still be luck.',
+    anchor: 'slow-bad-news',
+  },
+  'sbn.avoided': {
+    term: 'Avoid-list result',
+    means: 'How far the group fell behind SPY on average each month. That is what skipping these stocks would have saved you.',
+    notMeans: "It's before any cost, and it only helps if you would have bought these stocks.",
+    anchor: 'slow-bad-news',
+  },
+  'sbn.inSample': {
+    term: 'Older months',
+    means: 'The oldest 70% of the months in the history. We set the rules before we looked, so these are a second test, not a fit.',
+    anchor: 'slow-bad-news',
+  },
+  'sbn.outOfSample': {
+    term: 'Newest months',
+    means: 'The newest 30% of the months. The verdict is judged on these.',
+    notMeans: 'There are only a few dozen, so luck moves this number a lot.',
+    anchor: 'slow-bad-news',
+  },
+  'sbn.interval': {
+    term: '95% interval',
+    means: 'The range the true average month most likely sits in.',
+    notMeans: "If the range includes zero, there's no proven edge.",
+    anchor: 'slow-bad-news',
+  },
+  'sbn.pValue': {
+    term: 'Chance it is luck',
+    means: 'The chance of an average this good on the newest months if the true average were zero.',
+    notMeans: 'We tested 6 versions, so one of them can look good by luck. Check the corrected result.',
+    anchor: 'slow-bad-news',
+  },
+  'sbn.beatsRandom': {
+    term: 'Beats random',
+    means: 'The share of 1,000 random groups of the same size, drawn from the same stocks, that the group did worse than. We need 95%.',
+    notMeans: 'Random groups share the same months, so this check is easier to pass than the chance it is luck.',
+    anchor: 'slow-bad-news',
+  },
+  'sbn.fdr': {
+    term: 'After correction',
+    means: 'Whether the version still passes after we correct for all 6 versions we tested (Benjamini-Hochberg, q = 0.10).',
+    notMeans: 'It says nothing about costs or how steady the result is.',
+    anchor: 'slow-bad-news',
+  },
+  'sbn.verdict': {
+    term: 'Verdict',
+    means: 'Too early to tell, Not significant after costs, or Paper test only. Only a version that passes every check gets Paper test only.',
+    notMeans: "Paper test only isn't proof the strategy makes money. It means a paper test is worth running.",
+    anchor: 'slow-bad-news',
   },
 
   // ---------------------------------------------------------------- quant and analysis

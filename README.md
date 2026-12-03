@@ -26,6 +26,7 @@ Full analysis page: [docs/screenshots/analysis-desktop-full.png](docs/screenshot
 | `/outliers/scalp`, `/outliers/swing`, `/outliers/longterm` | Every liquid NASDAQ stock on a scatter of two return windows, plus a ranked list of the ones more than 2 standard deviations from the group |
 | `/analysis/{TICKER}` | Signal, price and next-session forecast, out-of-sample edge, risk, model comparison, validation, cost check, and the limits of all of it |
 | `/quant`, `/quant/{TICKER}?interval=1m\|1h\|4h\|1d` | Pick a stock and a bar interval. Shows the action for the next bar (long, short or flat, with a tanh-sized position and the checks behind it), the live record of every past signal scored against what happened, the backtest after costs, and the worked calculation |
+| `/quant/slow-bad-news` | Slow bad news: whether stocks that slide on many small down days keep falling behind, tested on 10 years of NASDAQ stocks after costs, with the verdict, all 6 versions, charts, this week's list, and a manual paper guide |
 | `/lead-lag` | Lead-lag research: analyze any two stocks or ETFs, a ranked table of the day's best pairs, pair details, your watchlist, and scans |
 | `/bot` | The paper bot: pick a strategy and risk limits, start, stop, or kill it, and watch the account, positions, orders, lead-lag timings, and decision log |
 | `/methodology` | How every number is made, in plain words |
@@ -79,6 +80,17 @@ Same stacked pipeline at a bar interval you choose — **1m, 1h, 4h, or 1d** —
 - **Is it working?** Every signal is saved when its bar closes and scored when the next one closes. Live hit rate and EV are compared with the backtest's predicted range. Below the range → "Not working" and the action stays flat. Before 100 scored signals it says it is too early to tell, and the action stays flat, because a hit rate from fewer signals is mostly luck.
 - **Track every bar** keeps recording in the background with no page open (up to `QUANT_MAX_WATCHES` pairs).
 - Worked calculation, backtest-after-costs chart, a live record tape, a position calculator in whole shares, and a plain-language meaning next to every number. It places no orders; sizes and actions are model output for information.
+
+### Slow bad news (`/quant/slow-bad-news`)
+
+People don't like to believe bad news, so they underreact when it arrives a little at a time. This page tests that idea (the "frog in the pan" finding, Da, Gurun, and Warachka, 2014) on 10 years of free Yahoo daily closes for every NASDAQ stock, against SPY:
+
+- **Groups.** Each month we take the biggest losers over 3 or 6 months, after a $3 price floor and a $15M-a-day liquidity screen. The **slide score** (share of up days minus share of down days) splits them into **slow slides** (many small down days) and **sudden drops**.
+- **Timing and costs.** Enter one trading day late and hold 21 trading days, with months that never overlap. The test is a hedged paper-short: short the group in equal dollars, buy SPY for the same total, and pay 0.10% for the stock's round trip, 0.02% for SPY's, and borrow at 0.5% a year (about 0.16% a month). The avoid-list view shows the same gap before any cost.
+- **Honesty checks.** The oldest 70% of the months are a first look, and the newest 30% judge. The page shows a 95% interval, a one-sided p-value, 1,000 random groups of the same size, a steady-result check on the older months, and a Benjamini-Hochberg correction across all 6 versions. The main test (3-month slow slide) was set before we looked at the data.
+- **Result on the first real run (Dec 2, 2026): Not significant after costs.** Slow slides fell behind more than sudden drops, as the idea predicts. The main test made +1.19% a month on the newest 35 months, but its 95% interval runs from −0.86% to +3.24%, it lost money on the older months, and no version passes the correction.
+- **Guide.** The list is an **avoid list** by default: stocks to skip before you paper-buy. The hedged paper-short is opt-in, and its steps include the warning that a short's loss has no cap. There's no Bot link. You place any paper order yourself.
+- Every `/quant/{TICKER}` page says whether the stock is on this week's list. A weekly job (`SLOW_BAD_NEWS_SCHEDULER`) runs after the close and downloads about 10 Yahoo batches. No endpoint starts a download.
 
 ### Lead-lag research (`/lead-lag`)
 
@@ -229,6 +241,8 @@ Backend (`.env` in the repo root; see [`.env.example`](.env.example)):
 | `BOT_ENABLED` | `false` | Turn on the paper bot endpoints and page |
 | `BOT_ADMIN_TOKEN` | empty | When set, every bot request needs it (the Bot page asks for it) |
 | `BOT_MAX_POSITION_DOLLARS` / `BOT_MAX_ORDERS_PER_DAY` | `1000` / `20` | Default risk limits; you can change them per run on the Bot page |
+| `SLOW_BAD_NEWS_SCHEDULER` | `true` | Rerun the slow-bad-news test once a week after the close |
+| `SLOW_BAD_NEWS_YEARS` | `10` | Years of free Yahoo daily history for that run |
 | `LEAD_LAG_SCHEDULER` | `true` | Rescan the lead-lag watchlist and candidates after each trading day's close |
 | `LEAD_LAG_SOURCE` | `polygon` | Research data: `polygon` or `alpaca` |
 | `LEAD_LAG_DAYS` | `60` | Trading days of history per pair |
@@ -244,7 +258,7 @@ Frontend (`web/.env.local`; see [`web/.env.example`](web/.env.example)):
 ## Tests and checks
 
 ```bash
-pnpm test                        # pytest (300 tests) + vitest (90 tests)
+pnpm test                        # pytest (334 tests) + vitest (121 tests)
 pnpm lint                        # flake8 + eslint
 pnpm --dir web typecheck
 pnpm --dir web test:e2e          # Playwright: outliers -> analysis, desktop and phone, against a mock API
@@ -394,10 +408,10 @@ gcloud run deploy billions-web \
 
 | Mode | API flags | When to use |
 |---|---|---|
-| **Request-based (current)** | `--min-instances 0 --max-instances 20 --cpu-throttling` | Cheapest for browsing. CPU stops between requests. Background outlier / Quant / lead-lag jobs and the paper bot pause while scaled to zero. |
+| **Request-based (current)** | `--min-instances 0 --max-instances 20 --cpu-throttling` | Cheapest for browsing. CPU stops between requests. Background outlier / Quant / lead-lag / slow-bad-news jobs and the paper bot pause while scaled to zero. |
 | **Always-on bot** | `--min-instances 1 --max-instances 1 --no-cpu-throttling` | One instance stays up with full CPU. Needed for a live paper bot and reliable background scans. Roughly $50–70 / month for 1 CPU + 2 GiB. |
 
-Switch in the console (Cloud Run → service → Edit & deploy new revision → Scaling / Billing) or with `gcloud run services update`. Two API instances would each run their own bot and their own SQLite cache.
+Switch in the console (Cloud Run → service → Edit & deploy new revision → Scaling / Billing) or with `gcloud run services update`. Two API instances would each run their own bot and their own SQLite cache. The SQLite file lives on the container's disk, so every redeploy starts empty: lead-lag results and the slow-bad-news run return after their next scheduled run.
 
 The SQLite cache lives on the container disk. It is rebuilt by the first scan after each deploy or cold start.
 
@@ -429,15 +443,16 @@ curl -s -D - -o /dev/null \
 
 ```
 api/                 FastAPI backend
-  routers/           outliers.py, analysis.py, quant.py, quotes.py, bot.py, lead_lag.py
+  routers/           outliers.py, analysis.py, quant.py, quotes.py, bot.py, lead_lag.py, slow_bad_news.py
   services/          outlier_engine.py, outliers.py (scheduler + read model), quant_analysis.py,
                      analysis.py (cache), prices.py, universe.py, market_calendar.py,
                      polygon.py, alpaca_data.py, throttle.py, paper_broker.py, lead_lag.py,
-                     lead_lag_research.py, bot/ (strategies, risk, streams, runner)
+                     lead_lag_research.py, slow_bad_news.py, slow_bad_news_research.py,
+                     bot/ (strategies, risk, streams, runner)
   tests/             pytest suite
 web/                 Next.js app (App Router, TypeScript, Tailwind v4)
   DESIGN.md          design system (Ferrari-based), showroom layer and copy rules
-  app/               home, outliers/[strategy], analysis/[ticker], quant, lead-lag, bot,
+  app/               home, outliers/[strategy], analysis/[ticker], quant, quant/slow-bad-news, lead-lag, bot,
                      methodology, offline
   components/        charts (hand-written SVG), analysis, home (hero art), ui, logo
   e2e/               Playwright tests, mock API and recorded fixtures

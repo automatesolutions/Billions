@@ -9,10 +9,13 @@ export function HonestyBanner({
   state,
   reasons,
   blockers,
+  summary,
 }: {
   state: keyof typeof HONESTY;
   reasons: string[];
   blockers: string[];
+  /** Replaces the shared summary when a strategy needs its own wording. */
+  summary?: string;
 }) {
   const h = HONESTY[state];
   const Icon = ICON[state];
@@ -33,7 +36,7 @@ export function HonestyBanner({
       />
       <div className="flex max-w-prose flex-col gap-xxs">
         <p className="text-title-md text-ink">{h.label}</p>
-        <p className="text-body-md">{h.summary}</p>
+        <p className="text-body-md">{summary ?? h.summary}</p>
         {stayOut && <p className="text-title-sm text-ink">Don&apos;t paper-trade this now.</p>}
         {reasons.length + blockers.length > 0 && (
           <ul className="flex list-disc flex-col gap-xxxs pl-sm text-body-md">
