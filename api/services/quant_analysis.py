@@ -39,6 +39,7 @@ def slot_features(slots: int) -> List[str]:
     """XGBoost features for intraday bars: time-of-session slot instead of weekday."""
     return [f"slot_{k}" for k in range(slots)] + ["dir_1", "dirma_5", "dirma_20"]
 
+
 ONLINE_FEATURES = ["lag_1", "lag_2", "lag_3", "lag_5", "ma_5", "ma_20"]
 BASE_MODELS = ("ar1", "xgboost", "online")
 
