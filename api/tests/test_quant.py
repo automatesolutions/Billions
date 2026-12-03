@@ -91,7 +91,8 @@ def _fit_stub(hit=0.55, n=400, seed=0):
     rng = np.random.default_rng(seed)
     y = rng.normal(0, 0.01, n)
     pred = np.where(rng.random(n) < hit, np.sign(y), -np.sign(y)) * 0.001
-    return {"hit_rate": qs.qa.hit_rate(pred, y), "gross": qs.qa.edge_metrics(qs.qa.signal_returns(pred, y)), "oos_stacked": pred, "y_test": y}
+    gross = qs.qa.edge_metrics(qs.qa.signal_returns(pred, y))
+    return {"hit_rate": qs.qa.hit_rate(pred, y), "gross": gross, "oos_stacked": pred, "y_test": y}
 
 
 def _signals(n, hit, seed=1):
@@ -139,7 +140,8 @@ def test_records_then_scores_signals(db_session):
     assert first["status"] == "ok"
     assert first["live"]["recorded"] == 1 and first["live"]["scored"] == 0
     assert first["action"]["action"] in ("long", "short", "flat")
-    assert {g["id"] for g in first["action"]["gates"]} >= {"beats_random", "after_costs", "live_record"}
+    assert {g["id"] for g in first["action"]["gates"]} >= {"beats_random", "after_costs", "after_costs_late", "live_record"}
+    assert first["action"]["action"] == "flat" and first["action"]["position"] == 0  # too early: no live record yet
 
     second = quant.get_quant(db_session, "TEST", "1d", fetch=_fetch(close), cost=cost)
     assert second["live"]["recorded"] == 2 and second["live"]["scored"] == 1
@@ -229,3 +231,46 @@ def test_payload_has_instruction(db_session):
     assert payload["action"]["instruction"]["code"] in {v[0] for v in qs.INSTRUCTIONS.values()}
     assert payload["action"]["instruction"]["previous_position"] == 0.0  # nothing held before the first signal
     assert payload["live"]["recent"][0]["instruction"] in {v[0] for v in qs.INSTRUCTIONS.values()}
+
+
+# --------------------------------------------------------------------------- honesty: timing and sample size
+
+
+def test_delayed_position_acts_one_bar_late_and_starts_each_session_flat():
+    assert qs.delayed(np.array([1.0, -1.0, 0.5])).tolist() == [0.0, 1.0, -1.0]
+    assert qs.delayed(np.array([1.0, -1.0, 0.5]), np.array([False, True, False])).tolist() == [0.0, 0.0, -1.0]
+    assert qs.delayed(np.array([])).tolist() == []
+
+
+def test_an_edge_that_needs_the_signal_bar_close_fails_one_bar_late():
+    y = np.array([0.01, -0.01] * 50)  # alternating bars, forecast perfectly
+    fit = {
+        "oos_stacked": y.copy(),
+        "bar_volatility_train": 0.01,
+        "y_test": y,
+        "breaks": None,
+        "test_index": pd.date_range("2026-01-02", periods=len(y), freq="h"),
+    }
+    net = qs.backtest_net(fit, 2.0, H)
+    assert net["expected_value"] > 0  # on time: looks great
+    assert net["one_bar_late"]["expected_value"] < 0  # one bar late: always on the wrong side
+
+
+def test_live_record_needs_100_scored_signals():
+    assert qs.MIN_LIVE_SIGNALS == 100
+    fit = _fit_stub(hit=0.6)
+    assert qs.live_summary(_signals(99, 0.6), fit, H)["verdict"] == "too_early"
+    assert qs.live_summary(_signals(100, 0.6), fit, H)["verdict"] != "too_early"
+
+
+@pytest.mark.parametrize(
+    "verdict, passed", [("too_early", False), ("underperforming", False), ("in_line", True), ("outperforming", True)]
+)
+def test_live_gate_fails_until_the_record_is_long_enough(verdict, passed):
+    fit = {"walk_forward": [], "random_baseline": {"beats_random": True, "percentile": 99.0}}
+    net = {"expected_value": 1e-4, "cost_bps": 2.0, "one_bar_late": {"expected_value": -1e-5}}
+    checks = {g["id"]: g for g in qs.gates(fit, net, verdict, 0.5, H)}
+    assert checks["live_record"]["passed"] is passed
+    assert checks["after_costs"]["passed"] and not checks["after_costs_late"]["passed"]
+    if verdict == "too_early":
+        assert "100" in checks["live_record"]["detail"]

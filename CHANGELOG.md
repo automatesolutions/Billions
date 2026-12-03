@@ -11,12 +11,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Paper bot** (`/bot`, `/api/v1/bot/{info,strategies,status,start,stop,kill}`): runs a strategy against an Alpaca paper account only. `paper_broker.py` refuses any trading URL except `https://paper-api.alpaca.markets`, at start and before every request. Off unless `BOT_ENABLED=true`; `BOT_ADMIN_TOKEN` protects the endpoints with an `X-Bot-Token` header.
 - **Strategies:** a pluggable interface, a moving-average crossover on Polygon bars, and lead-lag on a real-time trade stream (Alpaca IEX by default, Polygon only with `POLYGON_REALTIME=true`). Lead-lag has take profit, stop loss, a time exit, a cooldown, and a timing log (leader move, signal, order, fill, slippage) for every trade.
 - **Risk limits:** dollars per position, orders per day (survives restarts), and a kill switch that blocks orders, stops the bot, cancels open orders, and optionally closes positions. Orders go out only while the market is open.
-- **Lead-lag research** (`/lead-lag`, `/api/v1/lead-lag/...`): cross-correlation lead and lag, accuracy with sample counts, 5, 20, and 60-day windows, an out-of-sample check, a binomial p-value, and a confidence label. Scans with a time estimate, a watchlist, suggested candidate pairs, and a daily rescan after the close (`LEAD_LAG_SCHEDULER`).
+- **Lead-lag research** (`/lead-lag`, `/api/v1/lead-lag/...`): cross-correlation lead and lag, direction hit rate with sample counts, 5, 20, and 60-day windows, an out-of-sample check, and a binomial p-value. Scans with a time estimate, a watchlist, suggested candidate pairs, and a daily rescan after the close (`LEAD_LAG_SCHEDULER`).
 - **Data clients:** `polygon.py` (5 requests a minute with a shared rate limiter and cache) and `alpaca_data.py` (historical minute bars).
 - New tables `bot_decisions`, `bot_trades`, `lead_lag_results`, and `lead_lag_watch`. New dependency `websockets`.
 
+### Added: clear signals
+- **Meanings next to every number** (`web/lib/definitions.ts`, `Meaning`, `DefinitionList`): what each outlier, lead-lag, Quant, and analysis number means and doesn't mean, with a link to the methodology.
+- **Lead-lag honesty checks** (`api/services/lead_lag.py`): out-of-sample binomial p-value, Benjamini-Hochberg correction across every pair in a run (q = 0.10, computed when results are read, so stored rows aren't rewritten), and a replay of the bot's rules with a one-bar entry delay and the round-trip cost (live IEX spread or 10 bps), reported as net per trade with a 95% interval and exit counts.
+- **Verdict and paper-trade guide** (`web/lib/lead-lag.ts`, `web/components/lead-lag/guide-panel.tsx`): *Too early to tell*, *Not significant after costs*, or *Paper test only*, with plain reasons. Numbered steps use the bot's real rules, a whole-share position calculator, and the daily worst case. Every guide panel says it's for paper trades only. The Bot link carries every rule the guide shows and is off unless the verdict is *Paper test only* and the market is open. A pair analyzed on its own can't reach *Paper test only*.
+- **Lead-lag charts:** correlation by lag with a noise band, a typical (median) event, and the average follower path with a 95% band and a break-even line for a one-bar-late entry. Old stored rows say "not computed" instead of guessing.
+- **Quant:** a one-bar-late backtest and the gate "Profitable one bar late", a verdict banner, a shared position calculator, and a note that the Quant guide is manual with no Bot link.
+- **Outliers:** a z-score meaning and a note that outliers have no tested entry or exit. There is no trade button.
+- **Methodology:** new Quant and lead-lag sections, the verdict, and two new limits (outlier history and survivorship, IEX minute bars).
+- Tests for each new pure function, including the cases where the honest answer is "no edge" or "too early": `api/tests/test_lead_lag_guide.py`, new Quant gate tests, and `web/__tests__/{definitions,guide,lead-lag-chart}.test.tsx`. Totals: pytest 300, vitest 90.
+
 ### Changed
 - The disclaimer now reads "This tool never places real trades." CORS allows the `X-Bot-Token` header. API errors from validation (422) show their first message on the page.
+- Lead-lag "Accuracy" is now **Direction hit rate**, and the table has an **After correction** column. The **Verdict** column, filter, and sort replace the *Strong* and *Moderate* confidence badges. The API still returns `confidence`.
+- Quant needs **100** scored live signals, up from 20, before its live record can pass. Until then the action is flat and the verdict is *Too early to tell*.
+- `GET /api/v1/lead-lag/pair/...` also returns the market state. The Bot page reads every lead-lag rule from its link and shows the paper caveat when opened from a guide.
+- Chart axes now always cover the data, so lines no longer run past the chart edge.
 
 ## 2.0.0 "outliers only"
 

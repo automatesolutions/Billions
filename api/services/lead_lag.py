@@ -16,11 +16,16 @@ synthetic data with a known, planted lead.
    holds in hindsight shows up as a gap between the two numbers.
 4. Confidence combines accuracy, sample size, significance, and stability across
    the last 5, 20, and 60 trading days.
+5. Guide trades: the paper bot's own rules replayed on the bars (skip if the follower
+   already moved, enter one bar late, take profit, stop loss, time exit, cooldown),
+   minus a round-trip cost. This is the number the execution guide trusts, not accuracy.
+6. Across a scan, out-of-sample p-values get a Benjamini-Hochberg correction, so a
+   pair that only looks significant because many pairs were tried does not pass.
 """
 
 import math
 from dataclasses import asdict, dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -36,6 +41,10 @@ WINDOWS = (5, 20, 60)
 OOS_FRACTION = 0.3
 MAX_LAG_POINTS = 40  # cross-correlation points on each side
 FFILL_LIMIT = 3  # bars a missing price may be carried forward within a day
+DEFAULT_COST_BPS = 10.0  # round trip, same default as the Quant page
+GUIDE_DELAY_BARS = 1  # you can't trade on the bar the research saw; the earliest fill is the next one
+FDR_Q = 0.10  # Benjamini-Hochberg false discovery rate across the pairs in one run
+MIN_GUIDE_TRADES = 30  # out-of-sample guide trades needed before the guide judges a pair
 
 
 @dataclass(frozen=True)
@@ -43,6 +52,15 @@ class EngineParams:
     threshold_pct: float = 0.3
     lookback_seconds: float = 60
     max_wait_seconds: float = 300
+
+
+@dataclass(frozen=True)
+class GuideParams:
+    """The paper bot's exit and filter rules (api/services/bot/lead_lag_strategy.py defaults)."""
+
+    follower_max_move_pct: float = 0.1
+    take_profit_pct: float = 0.3
+    stop_loss_pct: float = 0.2
 
 
 def bars_for(seconds: float, bar_seconds: int) -> int:
@@ -106,7 +124,11 @@ def oriented(xcorr: Dict[int, Optional[float]], a_leads: bool) -> Dict[int, Opti
 
 
 def find_events(df: pd.DataFrame, leader: str, follower: str, lookback: int, wait: int, threshold_pct: float):
-    """Non-overlapping leader moves and what the follower did next. Returns (events, average paths)."""
+    """
+    Non-overlapping leader moves and what the follower did next. Returns (events, average paths).
+    Each event keeps its own direction-adjusted paths (`leader_path`, `follower_path`, percent from the event bar,
+    from `lookback` bars before to `wait` bars after) for the uncertainty band and the example chart.
+    """
     events = []
     width = lookback + wait + 1
     sum_leader = np.zeros(width)
@@ -125,6 +147,8 @@ def find_events(df: pd.DataFrame, leader: str, follower: str, lookback: int, wai
             if i < next_ok or i + wait >= n:
                 continue
             sign = 1.0 if move[i] > 0 else -1.0
+            leader_window = (pl[i - lookback : i + wait + 1] / pl[i] - 1) * sign * 100
+            follower_window = (pf[i - lookback : i + wait + 1] / pf[i] - 1) * sign * 100
             path = (pf[i + 1 : i + wait + 1] / pf[i] - 1) * sign * 100
             final = float(path[-1])
             hit = final > 0
@@ -137,19 +161,166 @@ def find_events(df: pd.DataFrame, leader: str, follower: str, lookback: int, wai
                     "follower_move_pct": final,
                     "hit": hit,
                     "lag_bars": lag,
+                    "leader_path": leader_window,
+                    "follower_path": follower_window,
                 }
             )
-            sum_leader += (pl[i - lookback : i + wait + 1] / pl[i] - 1) * sign * 100
-            sum_follower += (pf[i - lookback : i + wait + 1] / pf[i] - 1) * sign * 100
+            sum_leader += leader_window
+            sum_follower += follower_window
             next_ok = i + wait
     count = max(len(events), 1)
     return events, (sum_leader / count, sum_follower / count)
+
+
+def path_band(paths: List[np.ndarray], z: float = 1.96) -> Tuple[np.ndarray, Optional[np.ndarray], Optional[np.ndarray]]:
+    """
+    Average path with a 95% band for that average at each offset: mean ± z × sd / sqrt(n).
+    The band is about the average, not single events. With fewer than 2 paths there is no band.
+    """
+    stack = np.vstack(paths)
+    mean = stack.mean(axis=0)
+    if len(paths) < 2:
+        return mean, None, None
+    half = z * stack.std(axis=0, ddof=1) / math.sqrt(len(paths))
+    return mean, mean - half, mean + half
+
+
+def median_event(events: List[Dict], days: set) -> Optional[Dict]:
+    """The event with the median follower move among `days`: a typical event, not the best one."""
+    pool = sorted((e for e in events if e["day"] in days), key=lambda e: (e["follower_move_pct"], e["time"]))
+    return pool[(len(pool) - 1) // 2] if pool else None
 
 
 def accuracy(events: List[Dict]) -> Dict:
     n = len(events)
     hits = sum(e["hit"] for e in events)
     return {"accuracy": hits / n if n else None, "events": n, "hits": hits}
+
+
+def oos_p_value(hits: int, events: int) -> Optional[float]:
+    """Chance of at least this many same-direction moves from a coin flip, on out-of-sample events only."""
+    if not events:
+        return None
+    return float(binomtest(int(hits), int(events), 0.5, alternative="greater").pvalue)
+
+
+def bh_adjust(p_values: List[Optional[float]], q: float = FDR_Q) -> List[Optional[Dict]]:
+    """
+    Benjamini-Hochberg across one run. Returns {q_value, passes} per input (None where p is None).
+    A pair passes when its q-value is at most `q`: of all pairs that pass, at most about q are expected to be luck.
+    """
+    ranked = sorted((p, i) for i, p in enumerate(p_values) if p is not None)
+    m = len(ranked)
+    out: List[Optional[Dict]] = [None] * len(p_values)
+    running = 1.0
+    for rank in range(m, 0, -1):  # step-up: each q-value is the smallest p * m / k at or above its rank
+        p, i = ranked[rank - 1]
+        running = min(running, p * m / rank)
+        out[i] = {"q_value": round(running, 6), "passes": running <= q}
+    return out
+
+
+def mean_ci(values: List[float]) -> Dict:
+    """Mean with a normal 95% interval. With fewer than 2 values there is no interval."""
+    n = len(values)
+    if n == 0:
+        return {"trades": 0, "mean_pct": None, "low_pct": None, "high_pct": None, "win_rate": None}
+    arr = np.asarray(values, float)
+    mean = float(arr.mean())
+    half = 1.96 * float(arr.std(ddof=1)) / math.sqrt(n) if n >= 2 else None
+    return {
+        "trades": n,
+        "mean_pct": _round(mean),
+        "low_pct": _round(mean - half) if half is not None else None,
+        "high_pct": _round(mean + half) if half is not None else None,
+        "win_rate": _round(float((arr > 0).mean())),
+    }
+
+
+def simulate_guide_trades(
+    df: pd.DataFrame,
+    leader: str,
+    follower: str,
+    lookback: int,
+    wait: int,
+    threshold_pct: float,
+    guide: GuideParams,
+    cost_pct: float,
+    allow_short: bool,
+    cooldown: int,
+    delay: int = GUIDE_DELAY_BARS,
+) -> List[Dict]:
+    """
+    Replay the bot's rules on the bars. All moves in percent; `lookback`, `wait`, `cooldown`, `delay` in bars.
+
+    - Signal: the leader moved at least `threshold_pct` over `lookback`.
+    - Skip: the follower already moved `follower_max_move_pct` over the same lookback, or the move is down
+      and shorting is off. A skip still starts the cooldown, as in the bot.
+    - Entry at the close `delay` bars after the signal.
+    - Exit at the first bar close that reaches take profit (counted at exactly the target, since the bot
+      sells as soon as a trade crosses it) or the stop (counted at that close, which can be worse than the
+      stop, as a real market exit can be), else at the time exit `wait` bars after entry.
+    - Net = gross - round-trip cost. Signals too close to the session end to finish are dropped.
+    """
+    trades = []
+    for day, group in df.groupby("day", sort=True):
+        pl = group[leader].to_numpy()
+        pf = group[follower].to_numpy()
+        n = len(pl)
+        if n <= lookback + delay + wait:
+            continue
+        move = np.full(n, np.nan)
+        move[lookback:] = (pl[lookback:] / pl[:-lookback] - 1) * 100
+        fmove = np.full(n, np.nan)
+        fmove[lookback:] = (pf[lookback:] / pf[:-lookback] - 1) * 100
+        next_ok = 0
+        for i in np.where(np.abs(move) >= threshold_pct)[0]:
+            if i < next_ok:
+                continue
+            entry = i + delay
+            if entry + wait >= n:
+                break
+            next_ok = i + max(cooldown, 1)
+            if abs(fmove[i]) >= guide.follower_max_move_pct:
+                continue
+            if move[i] < 0 and not allow_short:
+                continue
+            sign = 1.0 if move[i] > 0 else -1.0
+            gross, exit_ = None, "time"
+            for j in range(entry + 1, entry + wait + 1):
+                r = (pf[j] / pf[entry] - 1) * sign * 100
+                if r >= guide.take_profit_pct:
+                    gross, exit_ = guide.take_profit_pct, "take_profit"
+                    break
+                if r <= -guide.stop_loss_pct:
+                    gross, exit_ = r, "stop_loss"
+                    break
+            else:
+                j = entry + wait
+                gross = (pf[j] / pf[entry] - 1) * sign * 100
+            trades.append(
+                {
+                    "day": day,
+                    "side": "buy" if sign > 0 else "sell",
+                    "gross_pct": float(gross),
+                    "net_pct": float(gross - cost_pct),
+                    "exit": exit_,
+                }
+            )
+            next_ok = max(next_ok, j + 1)  # one position at a time
+    return trades
+
+
+def guide_summary(trades: List[Dict], oos_days: set) -> Dict:
+    nets = [t["net_pct"] for t in trades]
+    oos = [t["net_pct"] for t in trades if t["day"] in oos_days]
+    gross = [t["gross_pct"] for t in trades if t["day"] in oos_days]
+    oos_exits = [t["exit"] for t in trades if t["day"] in oos_days]
+    exits = {k: oos_exits.count(k) for k in ("take_profit", "stop_loss", "time")}
+    return {
+        "all": mean_ci(nets),
+        "out_of_sample": {**mean_ci(oos), "gross_mean_pct": _round(np.mean(gross)) if gross else None, "exits": exits},
+    }
 
 
 def confidence_label(
@@ -183,8 +354,13 @@ def analyze_pair(
     params: EngineParams = EngineParams(),
     bar_seconds: Optional[int] = None,
     oos_fraction: float = OOS_FRACTION,
+    guide: GuideParams = GuideParams(),
+    cost_for: Optional[Callable[[str], Dict]] = None,
 ) -> Dict:
-    """Full analysis of one pair. Whichever way round you pass them, the result names the leader."""
+    """
+    Full analysis of one pair. Whichever way round you pass them, the result names the leader.
+    `cost_for(follower)` returns {"bps", "source"} for the round-trip cost; the default is DEFAULT_COST_BPS.
+    """
     df = align(a, b)
     bar_s = bar_seconds or infer_bar_seconds(df.index)
     days = sorted(set(df["day"]))
@@ -213,6 +389,8 @@ def analyze_pair(
             "lag_seconds": None,
             "lead_strength": None,
             "p_value": None,
+            "oos_p_value": None,
+            "guide": None,
             "in_sample": {"accuracy": None, "events": 0, "days": 0},
             "out_of_sample": {"accuracy": None, "events": 0, "days": 0, "direction_held": None},
             "avg_follower_move_pct": None,
@@ -249,6 +427,11 @@ def analyze_pair(
         stats = accuracy([e for e in events if e["day"] in recent])
         windows[str(w)] = {"accuracy": _round(stats["accuracy"]), "events": stats["events"]}
 
+    if events:
+        _, band_low, band_high = path_band([e["follower_path"] for e in events])
+    else:
+        band_low = band_high = None
+    example = median_event(events, oos_days)
     lags_hit = [e["lag_bars"] for e in events if e["lag_bars"] is not None]
     histogram = pd.Series(lags_hit).value_counts().sort_index() if lags_hit else pd.Series(dtype=int)
     daily = []
@@ -257,6 +440,23 @@ def analyze_pair(
         daily.append({"day": day.isoformat(), "accuracy": _round(stats["accuracy"]), "events": stats["events"]})
 
     direction_held = oos_a_leads == a_leads
+    cost = (cost_for or (lambda _: {"bps": DEFAULT_COST_BPS, "source": "default"}))(follower)
+    cost_pct = cost["bps"] / 100
+    cooldown = wait  # research events never overlap, so the bot's cooldown matches the time exit
+    rules = {
+        "threshold_pct": params.threshold_pct,
+        "lookback_seconds": lookback * bar_s,
+        "max_wait_seconds": wait * bar_s,
+        "cooldown_seconds": cooldown * bar_s,
+        "delay_seconds": GUIDE_DELAY_BARS * bar_s,
+        **asdict(guide),
+    }
+    sides = {}
+    for key, allow_short in (("long_only", False), ("both_sides", True)):
+        trades = simulate_guide_trades(
+            df, lcol, fcol, lookback, wait, params.threshold_pct, guide, cost_pct, allow_short, cooldown
+        )
+        sides[key] = guide_summary(trades, oos_days)
     return {
         **base,
         "status": "ok",
@@ -268,6 +468,7 @@ def analyze_pair(
         "events": full["events"],
         "hits": full["hits"],
         "p_value": _round(p_value, 6),
+        "oos_p_value": _round(oos_p_value(oos["hits"], oos["events"]), 6),
         "in_sample": {"accuracy": _round(is_["accuracy"]), "events": is_["events"], "days": len(is_days)},
         "out_of_sample": {
             "accuracy": _round(oos["accuracy"]),
@@ -279,12 +480,39 @@ def analyze_pair(
         "avg_lag_seconds": _round(np.mean(lags_hit) * bar_s, 1) if lags_hit else None,
         "windows": windows,
         "confidence": confidence_label(full, is_, oos, windows, p_value, direction_held),
+        "guide": {
+            "rules": rules,
+            "cost": {"bps": cost["bps"], "source": cost["source"]},
+            # For sizing only: the follower's last close in the research data, not a live price.
+            "follower_price": _round(float(df[fcol].iloc[-1]), 4),
+            "price_date": days[-1].isoformat(),
+            **sides,
+        },
         "details": {
             "xcorr": [{"lag_seconds": k * bar_s, "corr": _round(c)} for k, c in profile.items()],
+            "noise_band": _round(noise_band),
             "event_path": [
-                {"offset_seconds": (i - lookback) * bar_s, "leader_pct": _round(lp), "follower_pct": _round(fp)}
+                {
+                    "offset_seconds": (i - lookback) * bar_s,
+                    "leader_pct": _round(lp),
+                    "follower_pct": _round(fp),
+                    "follower_low": _round(band_low[i]) if band_low is not None else None,
+                    "follower_high": _round(band_high[i]) if band_high is not None else None,
+                }
                 for i, (lp, fp) in enumerate(zip(leader_path, follower_path))
             ],
+            # The typical newest-days event (median follower move), for the relationship chart.
+            "example_event": {
+                "time": example["time"].isoformat(),
+                "leader_move_pct": _round(example["leader_move_pct"]),
+                "follower_move_pct": _round(example["follower_move_pct"]),
+                "points": [
+                    {"offset_seconds": (i - lookback) * bar_s, "leader_pct": _round(lp), "follower_pct": _round(fp)}
+                    for i, (lp, fp) in enumerate(zip(example["leader_path"], example["follower_path"]))
+                ],
+            }
+            if example
+            else None,
             "lag_histogram": [{"lag_seconds": int(k) * bar_s, "count": int(v)} for k, v in histogram.items()],
             "daily": daily,
         },

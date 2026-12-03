@@ -11,6 +11,7 @@ import type {
   LeadLagPair,
   LeadLagResult,
   LeadLagSource,
+  MarketState,
   OutliersResponse,
   QuantInterval,
   QuantResponse,
@@ -113,7 +114,7 @@ export const analyzePair = (body: AnalyzeRequest) => send<LeadLagResult>('/api/v
 export const getLeadLagResults = () =>
   send<{ run_date: string | null; results: LeadLagResult[]; scan: ScanStatus | null }>('/api/v1/lead-lag/results', 'GET');
 export const getPairHistory = (a: string, b: string) =>
-  send<{ pair_key: string; history: LeadLagResult[]; latest: LeadLagResult | null }>(
+  send<{ pair_key: string; history: LeadLagResult[]; latest: LeadLagResult | null; market?: MarketState }>(
     `/api/v1/lead-lag/pairs/${encodeURIComponent(a)}/${encodeURIComponent(b)}`,
     'GET',
   );

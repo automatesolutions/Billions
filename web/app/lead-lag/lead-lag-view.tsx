@@ -16,17 +16,32 @@ import {
   removeWatch,
   startScan,
 } from '@/lib/api';
-import { dateET, pct } from '@/lib/format';
-import { accuracyText, botHref, CONFIDENCE, lagText, sortResults, type SortKey } from '@/lib/lead-lag';
+import { dateET, dateTimeET, pct } from '@/lib/format';
+import {
+  accuracyText,
+  chanceText,
+  costText,
+  fdrText,
+  intervalText,
+  lagText,
+  netText,
+  sortResults,
+  type SortKey,
+  VERDICT,
+  verdictOf,
+} from '@/lib/lead-lag';
+import type { HonestyState } from '@/lib/paper';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { cn } from '@/lib/utils';
-import type { LeadLagConfidence, LeadLagPair, LeadLagResult, ScanEstimate, ScanStatus } from '@/types/api';
+import type { LeadLagPair, LeadLagResult, MarketState, ScanEstimate, ScanStatus } from '@/types/api';
 import { Panel } from '@/components/ui/panel';
 import { Badge } from '@/components/ui/badge';
-import { Button, buttonClass } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { StateMessage } from '@/components/ui/state';
 import { Field, Stat } from '@/components/ui/field';
-import { BarChart, EventPathChart } from '@/components/charts/lead-lag-charts';
+import { DefinitionList, Meaning } from '@/components/ui/definition';
+import { BarChart, EventPathChart, ExampleEventChart, RelationshipChart } from '@/components/charts/lead-lag-charts';
+import { LeadLagGuidePanel } from '@/components/lead-lag/guide-panel';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Try again.');
 const percent0 = (v: number) => `${Math.round(v * 100)}%`;
@@ -40,6 +55,7 @@ function minutes(seconds: number): string {
 export function LeadLagView() {
   const [selected, setSelected] = useState<LeadLagResult | null>(null);
   const [history, setHistory] = useState<LeadLagResult[]>([]);
+  const [market, setMarket] = useState<MarketState | null>(null);
 
   const open = useCallback((r: LeadLagResult) => {
     setSelected(r);
@@ -47,7 +63,9 @@ export function LeadLagView() {
     getPairHistory(r.leader, r.follower)
       .then((h) => {
         setHistory(h.history);
-        if (!r.details && h.latest) setSelected(h.latest);
+        setMarket(h.market ?? null);
+        // The stored copy carries the details and the correction across its run; a one-off analysis has neither.
+        if (h.latest && r.run_date && (!r.details || !r.fdr)) setSelected(h.latest);
       })
       .catch(() => setHistory([]));
   }, []);
@@ -55,12 +73,12 @@ export function LeadLagView() {
   return (
     <div className="flex flex-col gap-md">
       <p className="max-w-prose border-l-2 border-info pl-xs text-body-md">
-        Accuracy here is measured on past prices. It doesn&apos;t guarantee future results: relationships between instruments change,
-        and a few seconds of edge can disappear once you pay the spread, slippage, and latency.
+        Every number here is measured on past prices, so it can&apos;t promise future results. Relationships between instruments
+        change, and a small edge can disappear once you pay the spread, slippage, and latency.
       </p>
       <AnalyzePanel onResult={open} />
       <ResultsPanel onOpen={open} selectedKey={selected?.pair_key} />
-      {selected && <PairDetail result={selected} history={history} onClose={() => setSelected(null)} />}
+      {selected && <PairDetail result={selected} history={history} market={market} onClose={() => setSelected(null)} />}
       <div className="grid gap-md lg:grid-cols-2">
         <ScanPanel />
         <WatchlistPanel />
@@ -136,19 +154,20 @@ function AnalyzePanel({ onResult }: { onResult: (r: LeadLagResult) => void }) {
 const COLUMNS: { key: SortKey; label: string; align?: 'right' }[] = [
   { key: 'pair', label: 'Leader → follower' },
   { key: 'lag', label: 'Lag', align: 'right' },
-  { key: 'accuracy', label: 'Accuracy', align: 'right' },
+  { key: 'accuracy', label: 'Direction hit rate', align: 'right' },
   { key: 'oos', label: 'Out of sample', align: 'right' },
   { key: 'move', label: 'Avg follower move', align: 'right' },
-  { key: 'confidence', label: 'Confidence' },
+  { key: 'fdr', label: 'After correction' },
+  { key: 'verdict', label: 'Verdict' },
   { key: 'updated', label: 'Updated' },
 ];
 
 function ResultsPanel({ onOpen, selectedKey }: { onOpen: (r: LeadLagResult) => void; selectedKey?: string }) {
   const [data, setData] = useState<{ run_date: string | null; results: LeadLagResult[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'confidence', desc: true });
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'verdict', desc: true });
   const [query, setQuery] = useState('');
-  const [minConfidence, setMinConfidence] = useState<LeadLagConfidence | 'all'>('all');
+  const [verdict, setVerdict] = useState<HonestyState | 'all'>('all');
 
   const load = useCallback(() => {
     getLeadLagResults()
@@ -163,12 +182,11 @@ function ResultsPanel({ onOpen, selectedKey }: { onOpen: (r: LeadLagResult) => v
 
   const rows = useMemo(() => {
     const q = query.trim().toUpperCase();
-    const floor = minConfidence === 'all' ? -1 : CONFIDENCE[minConfidence].rank;
     const filtered = (data?.results ?? []).filter(
-      (r) => (!q || r.leader.includes(q) || r.follower.includes(q)) && CONFIDENCE[r.confidence].rank >= floor,
+      (r) => (!q || r.leader.includes(q) || r.follower.includes(q)) && (verdict === 'all' || verdictOf(r) === verdict),
     );
     return sortResults(filtered, sort.key, sort.desc);
-  }, [data, query, minConfidence, sort]);
+  }, [data, query, verdict, sort]);
 
   const header = (c: (typeof COLUMNS)[number]) => {
     const active = sort.key === c.key;
@@ -195,16 +213,16 @@ function ResultsPanel({ onOpen, selectedKey }: { onOpen: (r: LeadLagResult) => v
         <div className="flex flex-wrap items-end gap-xs">
           <Field label="Filter" value={query} onChange={setQuery} placeholder="Ticker" className="w-[140px]" />
           <label className="flex flex-col gap-xxxs text-caption-upper uppercase text-body">
-            Confidence
+            Verdict
             <select
-              value={minConfidence}
-              onChange={(e) => setMinConfidence(e.target.value as LeadLagConfidence | 'all')}
+              value={verdict}
+              onChange={(e) => setVerdict(e.target.value as HonestyState | 'all')}
               className="h-lg rounded-none border border-hairline bg-canvas px-xs text-body-md normal-case tracking-normal text-ink"
             >
               <option value="all">All</option>
-              <option value="strong">Strong only</option>
-              <option value="moderate">Moderate or better</option>
-              <option value="weak">Weak or better</option>
+              <option value="paper_test">{VERDICT.paper_test.label}</option>
+              <option value="not_significant">{VERDICT.not_significant.label}</option>
+              <option value="too_early">{VERDICT.too_early.label}</option>
             </select>
           </label>
         </div>
@@ -221,9 +239,13 @@ function ResultsPanel({ onOpen, selectedKey }: { onOpen: (r: LeadLagResult) => v
           Run a scan below, or wait for the daily research after the market closes.
         </StateMessage>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] border-collapse text-left">
-            <caption className="sr-only">Pairs ranked by confidence. Select a pair to see its details.</caption>
+        <div className="flex flex-col gap-sm overflow-x-auto">
+          <DefinitionList
+            title="What these columns mean"
+            ids={['leadlag.pair', 'leadlag.lag', 'leadlag.hitRate', 'leadlag.outOfSample', 'leadlag.avgMove', 'leadlag.fdr', 'leadlag.verdict']}
+          />
+          <table className="w-full min-w-[900px] border-collapse text-left">
+            <caption className="sr-only">Pairs ranked by verdict, then by out-of-sample net per trade. Select a pair to see its details.</caption>
             <thead>
               <tr className="border-b border-hairline text-caption-upper uppercase text-body">{COLUMNS.map(header)}</tr>
             </thead>
@@ -242,8 +264,9 @@ function ResultsPanel({ onOpen, selectedKey }: { onOpen: (r: LeadLagResult) => v
                   <td className="py-xs pr-xs text-right tabular text-ink">{accuracyText(r.accuracy, r.events)}</td>
                   <td className="py-xs pr-xs text-right tabular">{accuracyText(r.out_of_sample.accuracy, r.out_of_sample.events)}</td>
                   <td className="py-xs pr-xs text-right tabular">{r.avg_follower_move_pct == null ? '—' : pct(r.avg_follower_move_pct, 2)}</td>
+                  <td className={cn('py-xs pr-xs', r.fdr?.passes && 'text-ink')}>{fdrText(r)}</td>
                   <td className="py-xs pr-xs">
-                    <Badge dot={CONFIDENCE[r.confidence].dot}>{CONFIDENCE[r.confidence].label}</Badge>
+                    <Badge dot={VERDICT[verdictOf(r)].dot}>{VERDICT[verdictOf(r)].label}</Badge>
                   </td>
                   <td className="py-xs pr-xs">{r.run_date ? dateET(r.run_date) : '—'}</td>
                 </tr>
@@ -259,7 +282,17 @@ function ResultsPanel({ onOpen, selectedKey }: { onOpen: (r: LeadLagResult) => v
 
 // ---------------------------------------------------------------- pair detail
 
-function PairDetail({ result: r, history, onClose }: { result: LeadLagResult; history: LeadLagResult[]; onClose: () => void }) {
+function PairDetail({
+  result: r,
+  history,
+  market,
+  onClose,
+}: {
+  result: LeadLagResult;
+  history: LeadLagResult[];
+  market: MarketState | null;
+  onClose: () => void;
+}) {
   const d = r.details;
   const overTime =
     history.length >= 3
@@ -272,9 +305,9 @@ function PairDetail({ result: r, history, onClose }: { result: LeadLagResult; hi
       label={`${r.resolution === 'second' ? 'Second' : 'Minute'} bars, ${r.days} trading days, ${r.source ?? ''}`}
       title={`${r.leader} → ${r.follower}`}
       action={
-        <div className="flex flex-wrap gap-xs">
-          <Link href={botHref(r)} className={buttonClass('primary')}>
-            Use on the Bot page
+        <div className="flex flex-wrap items-center gap-xs">
+          <Link href="#guide-title" className="inline-flex items-center gap-xxs text-button uppercase text-ink hover:underline">
+            Paper-trade guide
             <IconArrowRight aria-hidden size={18} stroke={1.75} />
           </Link>
           <Button variant="text" onClick={onClose} aria-label="Close the pair details">
@@ -289,26 +322,54 @@ function PairDetail({ result: r, history, onClose }: { result: LeadLagResult; hi
         </StateMessage>
       ) : (
         <div className="flex flex-col gap-md">
-          <div className="grid grid-cols-2 gap-sm sm:grid-cols-3 lg:grid-cols-6">
-            <Stat label="Leader" value={r.leader} />
-            <Stat label="Lag" value={lagText(r.lag_seconds)} />
-            <Stat label="Accuracy" value={accuracyText(r.accuracy, r.events)} />
-            <Stat label="Out of sample" value={accuracyText(r.out_of_sample.accuracy, r.out_of_sample.events)} />
-            <Stat label="Avg follower move" value={r.avg_follower_move_pct == null ? '—' : pct(r.avg_follower_move_pct, 2)} />
+          <div className="grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-4">
+            <Stat label="Leader" value={r.leader} define="leadlag.pair" />
+            <Stat label="Lag" value={lagText(r.lag_seconds)} define="leadlag.lag" />
+            <Stat label="Lead strength" value={r.lead_strength == null ? '—' : r.lead_strength.toFixed(3)} define="leadlag.strength" />
+            <Stat label="Direction hit rate" value={accuracyText(r.accuracy, r.events)} define="leadlag.hitRate" />
+            <Stat label="In sample" value={accuracyText(r.in_sample.accuracy, r.in_sample.events)} define="leadlag.inSample" />
+            <Stat label="Out of sample" value={accuracyText(r.out_of_sample.accuracy, r.out_of_sample.events)} define="leadlag.outOfSample" />
+            <Stat label="Avg follower move" value={r.avg_follower_move_pct == null ? '—' : pct(r.avg_follower_move_pct, 2)} define="leadlag.avgMove" />
+            <Stat label="Out-of-sample p-value" value={chanceText(r.oos_p_value)} define="leadlag.pValue" />
+            <Stat label="After correction" value={fdrText(r)} define="leadlag.fdr" />
+            <Stat label="Net per trade, one bar late" value={netText(r.guide?.long_only.out_of_sample)} define="leadlag.net" />
+            <Stat label="95% interval" value={intervalText(r.guide?.long_only.out_of_sample)} define="leadlag.interval" />
+            <Stat label="Round-trip cost" value={costText(r.guide?.cost)} define="leadlag.cost" />
             <div className="flex flex-col gap-xxxs">
-              <span className="text-caption-upper uppercase text-body">Confidence</span>
-              <Badge dot={CONFIDENCE[r.confidence].dot} className="self-start">
-                {CONFIDENCE[r.confidence].label}
+              <span className="text-caption-upper uppercase text-body">Verdict</span>
+              <Badge dot={VERDICT[verdictOf(r)].dot} className="self-start">
+                {VERDICT[verdictOf(r)].label}
               </Badge>
+              <Meaning id="leadlag.verdict" />
             </div>
           </div>
 
           <Explain r={r} />
 
+          <LeadLagGuidePanel result={r} market={market} />
+
           <div className="grid gap-md lg:grid-cols-2">
-            <ChartBlock title="Moves around signal events">{d && <EventPathChart points={d.event_path} />}</ChartBlock>
-            <ChartBlock title={history.length >= 3 ? 'Accuracy by research date' : 'Accuracy by trading day'}>
-              <BarChart bars={overTime} format={percent0} label="Accuracy over time" reference={{ value: 0.5, text: 'Coin flip 50%' }} />
+            <ChartBlock title="Who moves first: correlation by lag">
+              {d && <RelationshipChart xcorr={d.xcorr} noiseBand={d.noise_band} lagSeconds={r.lag_seconds} barSeconds={r.bar_seconds} />}
+            </ChartBlock>
+            <ChartBlock title="A typical event">
+              {d?.example_event ? (
+                <ExampleEventChart event={d.example_event} lagSeconds={r.lag_seconds} barSeconds={r.bar_seconds} when={dateTimeET(d.example_event.time)} />
+              ) : (
+                <p className="text-body-md">Not computed on this run. Rescan the pair to see an example event.</p>
+              )}
+            </ChartBlock>
+            <ChartBlock title="Average move after a signal, against the cost">
+              {d && (
+                <EventPathChart
+                  points={d.event_path}
+                  costPct={r.guide ? r.guide.cost.bps / 100 : null}
+                  delaySeconds={r.guide?.rules.delay_seconds ?? r.bar_seconds}
+                />
+              )}
+            </ChartBlock>
+            <ChartBlock title={history.length >= 3 ? 'Direction hit rate by research date' : 'Direction hit rate by trading day'}>
+              <BarChart bars={overTime} format={percent0} label="Direction hit rate over time" reference={{ value: 0.5, text: 'Coin flip 50%' }} />
             </ChartBlock>
             <ChartBlock title="How long the follower took">
               {d && d.lag_histogram.length > 0 ? (
@@ -321,7 +382,7 @@ function PairDetail({ result: r, history, onClose }: { result: LeadLagResult; hi
                 <p className="text-body-md">No follow-through events to measure.</p>
               )}
             </ChartBlock>
-            <ChartBlock title="Accuracy over the last 5, 20, and 60 trading days">
+            <ChartBlock title="Direction hit rate over the last 5, 20, and 60 trading days">
               <ul className="flex flex-col gap-xs">
                 {(['5', '20', '60'] as const).map((w) => (
                   <li key={w} className="flex items-center justify-between border-b border-hairline pb-xxs text-body-md">
@@ -355,13 +416,15 @@ function Explain({ r }: { r: LeadLagResult }) {
       <p>
         {r.leader} moved {p.threshold_pct}% or more within {lagText(p.lookback_seconds)} {r.events.toLocaleString('en-US')} times. In{' '}
         {r.accuracy == null ? 'none' : `${Math.round(r.accuracy * 100)}%`} of them, {r.follower} moved the same way over the next{' '}
-        {lagText(p.max_wait_seconds)}. A coin flip would score about 50%.
+        {lagText(p.max_wait_seconds)}. A coin flip would score about 50%. That counts direction only, from the bar {r.leader} moved,
+        before any cost.
       </p>
       <p>
         Which one leads was decided on the first {r.in_sample.days} days ({accuracyText(r.in_sample.accuracy, r.in_sample.events)}), then tested
         on the latest {r.out_of_sample.days} days ({accuracyText(r.out_of_sample.accuracy, r.out_of_sample.events)}).
         {r.out_of_sample.direction_held === false && ' On the recent days the other ticker led, so treat this pair with care.'}
-        {r.p_value != null && ` The chance of this accuracy from luck alone is ${r.p_value < 0.0001 ? 'under 0.01%' : `${(r.p_value * 100).toFixed(2)}%`}.`}
+        {r.oos_p_value != null &&
+          ` On those latest days, the chance of matching this many directions by luck alone is ${chanceText(r.oos_p_value, true)}.`}
       </p>
     </div>
   );

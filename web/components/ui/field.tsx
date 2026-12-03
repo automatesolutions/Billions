@@ -2,6 +2,8 @@
 
 import { useId, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
+import type { DefinitionId } from '@/lib/definitions';
+import { Meaning } from '@/components/ui/definition';
 
 const inputClass =
   'h-lg w-full rounded-none border border-hairline bg-canvas px-xs text-body-md text-ink placeholder:text-body hover:border-muted focus:border-ink';
@@ -97,12 +99,13 @@ export function Segmented<T extends string>({
   );
 }
 
-/** Label/value pair for summary rows. */
-export function Stat({ label, value, tone }: { label: string; value: ReactNode; tone?: 'up' | 'down' }) {
+/** Label/value pair for summary rows. `define` adds the plain-language meaning under the value. */
+export function Stat({ label, value, tone, define }: { label: string; value: ReactNode; tone?: 'up' | 'down'; define?: DefinitionId }) {
   return (
     <div className="flex flex-col gap-xxxs">
       <span className="text-caption-upper uppercase text-body">{label}</span>
       <span className={cn('tabular text-title-md', tone === 'up' ? 'text-up' : tone === 'down' ? 'text-down' : 'text-ink')}>{value}</span>
+      {define && <Meaning id={define} />}
     </div>
   );
 }

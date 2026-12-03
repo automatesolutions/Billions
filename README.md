@@ -75,14 +75,14 @@ Same stacked pipeline at a bar interval you choose — **1m, 1h, 4h, or 1d** —
 
 - Intraday bars use time-of-session instead of weekday. The 1-minute strategy is flat overnight.
 - **Position** = tanh(forecast ÷ (0.1 × bar volatility)), as a share of your maximum. Every change pays half a round trip (live Alpaca spread or 10 bps).
-- **Action** is flat unless every check passes: beats 95% of random strategies, walk-forward EV positive, profitable after costs, live record not failing, signal strong enough.
-- **Is it working?** Every signal is saved when its bar closes and scored when the next one closes. Live hit rate and EV are compared with the backtest's predicted range. Below the range → "Not working" and the action stays flat. Before 20 scored signals it says it is too early to tell.
+- **Action** is flat unless every check passes: beats 95% of random strategies, walk-forward EV positive, profitable after costs, still profitable when you enter one bar late, live record long enough and not failing, signal strong enough.
+- **Is it working?** Every signal is saved when its bar closes and scored when the next one closes. Live hit rate and EV are compared with the backtest's predicted range. Below the range → "Not working" and the action stays flat. Before 100 scored signals it says it is too early to tell, and the action stays flat, because a hit rate from fewer signals is mostly luck.
 - **Track every bar** keeps recording in the background with no page open (up to `QUANT_MAX_WATCHES` pairs).
-- Worked calculation, backtest-after-costs chart, and a live record tape. It places no orders; sizes and actions are model output for information.
+- Worked calculation, backtest-after-costs chart, a live record tape, a position calculator in whole shares, and a plain-language meaning next to every number. It places no orders; sizes and actions are model output for information.
 
 ### Lead-lag research (`/lead-lag`)
 
-Research any two stocks or ETFs: who leads, by how long, accuracy with sample counts, 5/20/60-day windows, out-of-sample check, and a confidence label. Best-pairs table, pair detail charts, watchlist, suggested candidates (sector peers, ETF holdings, index ETF stand-ins for futures), timed scans, and a daily post-close rescan. **Use on the Bot page** opens `/bot` with that pair's settings. Full walkthrough below.
+Research any two stocks or ETFs: who leads, by how long, direction hit rate with sample counts, 5/20/60-day windows, an out-of-sample check and p-value, a correction across every pair in the scan, and the net result per trade when you enter one bar late and pay the spread. Each pair gets a verdict: *Too early to tell*, *Not significant after costs*, or *Paper test only*. A paper-trade guide lists the bot's exact rules, and only a *Paper test only* pair links to `/bot` with those settings. Best-pairs table, charts that show the noise level and the cost, watchlist, suggested candidates (sector peers, ETF holdings, index ETF stand-ins for futures), timed scans, and a daily post-close rescan. Full walkthrough below.
 
 ### Paper bot (`/bot`)
 
@@ -111,7 +111,7 @@ Optional Alpaca **paper** trading only (moving-average crossover or lead-lag). R
 
 - Intraday bars use a time-of-session feature in place of the weekday. The 1-minute strategy is flat overnight.
 - Position = tanh(forecast ÷ (0.1 × bar volatility)), as a share of your maximum. Every change in position pays half a round trip; the round trip is the live Alpaca spread when keys are set, otherwise 10 bps.
-- The action is flat unless every check passes: it beats 95% of random strategies, walk-forward expected value is positive, it is profitable after costs, the live record isn't failing, and the signal is strong enough.
+- The action is flat unless every check passes: it beats 95% of random strategies, walk-forward expected value is positive, it is profitable after costs, it stays profitable when you enter one bar late, the live record has at least 100 scored signals and isn't failing, and the signal is strong enough.
 - **Is it working?** Every signal is saved when its bar closes and scored when the next one closes. The live hit rate and expected value are compared with the range the backtest predicts for that many signals. Below the range, the verdict is "Not working" and the action stays flat. "Track every bar" keeps recording in the background with no page open (up to `QUANT_MAX_WATCHES` pairs).
 - It places no orders. The sizes and actions are a model's output, for information.
 
@@ -164,27 +164,31 @@ Paper fills aren't real fills. Alpaca fills paper orders against the quote, with
 
 ### 4. Use the Lead-Lag Analysis page
 
-- **Analyze a pair.** Enter any two stocks or ETFs. The page measures who leads and by how long (cross-correlation at each lag), accuracy with its sample count, the average follower move, the average lag, accuracy over the last 5, 20, and 60 trading days, an out-of-sample check, and a confidence label.
-- **Best pairs today.** A sortable, filterable table of the latest research. Select a pair to see the leader and follower moves around signal events, accuracy over time, and how long the follower took. **Use on the Bot page** opens the Bot page with that pair's lead-lag settings filled in.
+- **Analyze a pair.** Enter any two stocks or ETFs. The page measures who leads and by how long (cross-correlation at each lag), the direction hit rate with its sample count, the average follower move, the average lag, the hit rate over the last 5, 20, and 60 trading days, an out-of-sample check, and the net result per trade one bar late, after costs. A pair you analyze on its own isn't part of a scan, so it can't be corrected across pairs and never reaches *Paper test only*. Add it to your watchlist to test it in the next scan.
+- **Best pairs today.** A sortable, filterable table of the latest research, ranked by verdict, then by the out-of-sample net per trade. Every column has a plain-language meaning under the table.
+- **Pair detail.** Every number has a short meaning next to it. Three charts show who moves first against the noise band, a typical event (the median one, not the best), and the average follower path against the break-even line for a one-bar-late entry.
+- **Paper-trade guide.** Numbered steps with the bot's real rules: when you may enter, which way, entry one bar late, take profit, stop loss, time exit, cooldown, whole-share size, the daily worst case, and the costs. Every guide panel says it's for paper trades only. When the verdict is *Paper test only* and the market is open, **Open the Bot page with these settings** fills in every rule the guide shows. Otherwise the link is off and the guide says why.
 - **Watchlist and candidates.** Add the pairs you care about. Suggested candidates are sector peers, ETFs with their top holdings, and index ETFs that stand in for index futures (SPY, QQQ, IWM, and DIA for ES, NQ, RTY, and YM), which the free plans don't include. The suggestion list is kept by hand in `api/services/lead_lag_research.py`, because the symbol list in `universe.py` has no sector data.
 - **Scans.** Before a scan starts, the page tells you how many requests it needs and how long that takes at your plan's rate limit. The 45 suggested pairs use 40 tickers, about 80 requests on Polygon's free plan, so a full scan takes about 16 minutes there and a few minutes on Alpaca.
 - **Daily research.** With `LEAD_LAG_SCHEDULER=true` (the default), the API rescans your watchlist and the candidates 20 minutes after each trading day's close and stores the results under that date, so you can see each pair's history. Set it to `false` to turn it off.
 
-### What the accuracy percentage means, and its limits
+### What the direction hit rate means, and its limits
 
 "68% (412 events)" means: in the history tested, the leader moved at least the threshold within the lookback 412 times, and in 68% of those the follower's move over the next max wait went the same way. A coin flip scores about 50%. The page always shows the count, because 68% of 20 events is weak evidence and 68% of 2,000 is strong evidence.
 
-- **Out of sample.** Which ticker leads is decided on the older 70% of days only. Accuracy is then measured on the newest 30% with that same choice. A pair that scores well on the older days and close to 50% on the recent ones was a pattern in hindsight.
-- **Confidence.** *Strong* needs at least 60% overall, in sample, and out of sample, 100 or more events, a less than 1% chance of being luck, and similar accuracy over the last 5, 20, and 60 days. *Moderate* needs at least 55% overall and out of sample, with less than a 5% chance of luck. *Not enough data* means fewer than 30 events, or fewer than 10 on the recent days.
+- **Out of sample.** Which ticker leads is decided on the older 70% of days only. The hit rate is then measured on the newest 30% with that same choice. A pair that scores well on the older days and close to 50% on the recent ones was a pattern in hindsight.
+- **Correction across pairs.** A scan tests about 45 pairs, so a few look significant by luck. We correct the out-of-sample p-values across every pair in the same run with the Benjamini-Hochberg method at q = 0.10.
+- **Net per trade, one bar late.** We replay the bot's rules on the bars: skip if the follower already moved 0.1%, enter one bar after the signal, exit at a 0.3% take profit, a 0.2% stop loss (counted at the bar close, which can be worse), or the max wait, then subtract the round-trip cost (the live IEX spread, else 0.10%).
+- **Verdict.** *Too early to tell* means fewer than 30 events or fewer than 30 paper trades on the newest days. *Not significant after costs* means the direction flipped, the lag is one bar or missing, the 95% interval of the net per trade includes zero, or the pair fails the correction. *Paper test only* means every check passed, which is a reason to paper-test, not proof. The verdict replaces the older *Strong* and *Moderate* labels, which didn't count costs, the entry delay, or the many pairs tested. The API still returns `confidence` for older clients.
 - **Resolution.** On minute bars, a lead of a few seconds is invisible: both moves land in the same minute. Minute-bar research tells you whether a relationship exists at the scale of minutes. Testing a seconds-level lead needs second bars (`POLYGON_SECOND_BARS=true` on a paid plan), or the bot's own timing log.
 - **It's about direction, not profit.** A follower that goes your way by 0.01% counts as a hit, but it won't cover the spread. Check the average follower move against your costs.
-- **The past isn't the future.** Relationships between instruments change, and other traders find the same ones. Accuracy measured on past prices doesn't guarantee future results.
+- **The past isn't the future.** Relationships between instruments change, and other traders find the same ones. A hit rate measured on past prices doesn't guarantee future results.
 
 ### 5. Run the bot
 
 ```bash
 pnpm dev                              # API on :8000, web on :3000
-# open http://localhost:3000/lead-lag  research a pair, then select "Use on the Bot page"
+# open http://localhost:3000/lead-lag  research a pair, follow its paper-trade guide, then select "Open the Bot page with these settings"
 # open http://localhost:3000/bot       check the settings and risk limits, then select "Start the bot"
 ```
 
@@ -240,7 +244,7 @@ Frontend (`web/.env.local`; see [`web/.env.example`](web/.env.example)):
 ## Tests and checks
 
 ```bash
-pnpm test                        # pytest (271 tests) + vitest (22 tests)
+pnpm test                        # pytest (300 tests) + vitest (90 tests)
 pnpm lint                        # flake8 + eslint
 pnpm --dir web typecheck
 pnpm --dir web test:e2e          # Playwright: outliers -> analysis, desktop and phone, against a mock API

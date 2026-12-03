@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { IconRefresh } from '@tabler/icons-react';
 import { getOutliers } from '@/lib/api';
 import type { OutliersResponse, Strategy } from '@/types/api';
@@ -17,6 +18,7 @@ import { PageHead } from '@/components/ui/page-head';
 import { Panel } from '@/components/ui/panel';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StateMessage } from '@/components/ui/state';
+import { DefinitionList, Meaning } from '@/components/ui/definition';
 
 const OutlierScatter = dynamic(() => import('@/components/charts/outlier-scatter').then((m) => m.OutlierScatter), {
   ssr: false,
@@ -121,11 +123,16 @@ export function OutliersView({ strategy, initial }: { strategy: Strategy; initia
               yLabel={copy.short}
               zThreshold={data.z_threshold}
             />
+            <Meaning id="outlier.zscore" className="mt-xs max-w-prose" />
           </Panel>
 
           <Panel id="ranked" label={`${data.outlier_count} stocks`} title="Ranked outliers">
             {data.outliers.length ? (
-              <OutlierTable outliers={data.outliers} strategy={strategy} />
+              <div className="flex flex-col gap-sm">
+                <OutlierNote />
+                <DefinitionList title="What these columns mean" ids={['outlier.score', 'outlier.direction', 'outlier.zscore']} />
+                <OutlierTable outliers={data.outliers} strategy={strategy} />
+              </div>
             ) : (
               <StateMessage kind="empty" title="No outliers right now">
                 No stock is more than {data.z_threshold} standard deviations from the group on either window. Try another
@@ -135,6 +142,30 @@ export function OutliersView({ strategy, initial }: { strategy: Strategy; initia
           </Panel>
         </>
       )}
+    </div>
+  );
+}
+
+/** Outliers describe a move. We haven't tested a trade on them, so there's no entry, exit, or trade button here. */
+function OutlierNote() {
+  return (
+    <div role="note" className="flex max-w-prose flex-col gap-xxs border-l-2 border-info pl-xs text-body-md">
+      <p className="text-title-sm text-ink">An outlier isn&apos;t a trade signal</p>
+      <p>
+        The z-score says how unusual a stock&apos;s recent return is compared with the other stocks. We haven&apos;t measured
+        whether following the move or betting against it makes money, and we have no tested holding period, so we don&apos;t
+        give an entry or an exit.
+      </p>
+      <p>
+        <Link href="/methodology#limits" className="text-ink underline underline-offset-4 hover:text-primary">
+          Why we can&apos;t test it yet
+        </Link>{' '}
+        (the table is replaced on every scan, and delisted stocks are missing). To study one name, open it on the{' '}
+        <Link href="/quant" className="text-ink underline underline-offset-4 hover:text-primary">
+          Quant page
+        </Link>
+        .
+      </p>
     </div>
   );
 }

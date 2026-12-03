@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { IconAlertTriangle, IconCircleCheck, IconCircleX, IconClock, IconInfoCircle } from '@tabler/icons-react';
@@ -12,6 +12,11 @@ import { INTERVAL_COPY } from '@/lib/intervals';
 import { cn } from '@/lib/utils';
 import { useReveal } from '@/components/motion';
 import { Metric } from '@/components/analysis/metric';
+import { Meaning } from '@/components/ui/definition';
+import { HonestyBanner } from '@/components/honesty-banner';
+import { PositionCalculator } from '@/components/position-calculator';
+import { quantGuide } from '@/lib/quant-guide';
+import { PAPER_CAVEAT, PAPER_ONLY } from '@/lib/paper';
 import { LiveChart } from '@/components/charts/live-chart';
 import { TrackingTape } from '@/components/quant/tracking-tape';
 import { Badge } from '@/components/ui/badge';
@@ -207,6 +212,8 @@ function ActionPanel({ data }: { data: QuantOk }) {
   const side = ORDER_SIDE[order.code];
   const failed = a.gates.filter((g) => !g.passed);
   const bar = INTERVAL_COPY[data.interval].bar;
+  const honesty = quantGuide(data);
+  const [max, setMax] = useState('');
   const why =
     a.action !== 'flat'
       ? `Every check passed. The model expects ${bps(a.forecast_log_return)} over the next ${bar}, so the guide sizes the position at ${percent(Math.abs(a.position), 0)} of your maximum (tanh sizing).`
@@ -217,22 +224,31 @@ function ActionPanel({ data }: { data: QuantOk }) {
     <Panel id="action" label={`Next bar · starts ${barTime(a.for_bar)}`} title="What to do on the next bar">
       <div className="grid gap-md lg:grid-cols-3">
         <div data-reveal className="flex flex-col gap-sm lg:col-span-2">
+          <span className="text-caption-upper uppercase text-primary">{PAPER_ONLY}</span>
+          <HonestyBanner state={honesty.state} reasons={honesty.reasons} blockers={honesty.blockers} />
           <div className="flex flex-col gap-xxs">
             <p className={cn('text-display-lg uppercase sm:text-display-xl', SIDE_TEXT[side])}>{ORDER_WORD[order.code]}</p>
             <p className="text-title-md text-ink">{order.sentence}</p>
           </div>
           <OrderScale side={side} strength={a.strength} band={data.explain.neutral_band} />
+          <Meaning id="quant.strength" className="max-w-prose" />
           <p className="max-w-prose text-body-md">{why}</p>
           <dl className="grid grid-cols-2 gap-sm sm:grid-cols-4">
             <Metric label="Held now" value={targetText(order.previous_position)} note="Share of max, last bar" />
             <Metric label="Next bar" value={targetText(a.position)} note="Share of max, target" />
-            <Metric label="Forecast" value={bps(a.forecast_log_return)} note={`Next ${bar}, stacked model`} />
+            <Metric label="Forecast" value={bps(a.forecast_log_return)} note={`Next ${bar}, stacked model`} define="quant.forecast" />
             <Metric label="Expected price" value={money(a.expected_price)} note={`From ${money(data.price)}`} />
           </dl>
-          <PositionCalculator position={a.position} price={data.price} />
-          <p className="text-body-sm">
+          <PositionCalculator max={max} onMaxChange={setMax} price={data.price} fraction={a.position} />
+          <p className="max-w-prose text-body-sm">
+            Timing: the backtest scores each signal from this {bar}&apos;s close, and you can&apos;t trade at that price. Your
+            earliest fill is the next {bar}&apos;s open, so expect less than the backtest. The &ldquo;Profitable one bar late&rdquo;
+            check measures that delay.
+          </p>
+          <p className="max-w-prose text-body-sm">
             The order assumes you followed the guide on the last bar. If you hold something else, move to the
-            &ldquo;Next bar&rdquo; target instead.
+            &ldquo;Next bar&rdquo; target instead. This is a manual paper guide: the Paper bot can&apos;t run this model, so
+            there&apos;s no Bot link. {PAPER_CAVEAT}
           </p>
         </div>
         <div data-reveal className="flex flex-col gap-xs border-t border-hairline pt-xs lg:border-l lg:border-t-0 lg:pl-md lg:pt-0">
@@ -303,40 +319,6 @@ function GateList({ gates }: { gates: QuantGate[] }) {
   );
 }
 
-function PositionCalculator({ position, price }: { position: number; price: number }) {
-  const [max, setMax] = useState('');
-  const id = useId();
-  const value = Number(max);
-  const dollars = Number.isFinite(value) && value > 0 ? value * position : null;
-  return (
-    <div className="flex flex-wrap items-end gap-xs">
-      <div className="flex flex-col gap-xxxs">
-        <label htmlFor={id} className="text-caption-upper uppercase text-body">
-          Your max position ($)
-        </label>
-        <input
-          id={id}
-          type="number"
-          inputMode="decimal"
-          min={0}
-          step={100}
-          placeholder="10000"
-          value={max}
-          onChange={(e) => setMax(e.target.value)}
-          className="h-lg w-xxl rounded-sm border border-hairline bg-canvas px-xs text-body-md text-ink tabular"
-        />
-      </div>
-      <p className="pb-xxs text-body-md text-ink" role="status">
-        {dollars === null
-          ? 'Enter an amount to see the size in dollars and shares.'
-          : dollars === 0
-            ? 'Size: $0. Stay flat.'
-            : `${dollars > 0 ? 'Long' : 'Short'} ${money(Math.abs(dollars))}, about ${Math.floor(Math.abs(dollars) / price).toLocaleString('en-US')} shares.`}
-      </p>
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------- is it working?
 
 const VERDICT: Record<QuantVerdict, { title: string; tone: 'up' | 'down' | 'muted' }> = {
@@ -398,6 +380,7 @@ function WorkingPanel({ data, onChange }: { data: QuantOk; onChange: () => void 
           <div className="flex flex-col gap-xxs">
             <p className="text-title-md text-ink">{v.title}</p>
             <p className="max-w-prose text-body-md">{verdictText(data)}</p>
+            <Meaning id="quant.liveVerdict" className="max-w-prose" />
             {live.verdict === 'too_early' && (
               <div
                 role="progressbar"
@@ -607,11 +590,11 @@ function BacktestPanel({ data }: { data: QuantOk }) {
     <Panel id="backtest" label={`Out-of-sample · ${bt.split.test_bars} test bars`} title="Backtest">
       <div className="flex flex-col gap-md">
         <dl className="grid grid-cols-2 gap-sm lg:grid-cols-5">
-          <Metric label="Hit rate" value={percent(bt.hit_rate)} note="Direction right" />
-          <Metric label="EV after costs" value={bps(bt.net.expected_value ?? NaN, 2)} note={`Per bar, ${bt.net.cost_bps.toFixed(1)} bps round trip`} />
-          <Metric label="Sharpe" value={ratio(bt.net.sharpe)} note="After costs, annualized" />
+          <Metric label="Hit rate" value={percent(bt.hit_rate)} note="Direction right" define="quant.hitRate" />
+          <Metric label="EV after costs" value={bps(bt.net.expected_value ?? NaN, 2)} note={`Per bar, ${bt.net.cost_bps.toFixed(1)} bps round trip`} define="quant.ev" />
+          <Metric label="Sharpe" value={ratio(bt.net.sharpe)} note="After costs, annualized" define="quant.sharpe" />
           <Metric label="Max drawdown" value={percent(bt.net.max_drawdown)} note="Of the guide" />
-          <Metric label="Beats random" value={`${rb.percentile.toFixed(0)}%`} note={rb.beats_random ? 'Edge: above 95%' : 'Below the 95% line'} />
+          <Metric label="Beats random" value={`${rb.percentile.toFixed(0)}%`} note={rb.beats_random ? 'Edge: above 95%' : 'Below the 95% line'} define="quant.randomBaseline" />
         </dl>
         <EquityChart
           dates={bt.net.dates}
@@ -632,6 +615,7 @@ function BacktestPanel({ data }: { data: QuantOk }) {
           <section aria-labelledby="q-wf-title" data-reveal>
             <h3 id="q-wf-title" className="text-title-sm text-ink">Walk-forward</h3>
             <p className="text-body-md">Re-fit in steps through the second half of the data, tested only on the bars that follow.</p>
+            <Meaning id="quant.walkForward" />
             <table className="mt-xs w-full border-collapse text-left">
               <thead>
                 <tr className="border-b border-hairline text-caption-upper uppercase text-body">

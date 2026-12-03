@@ -11,7 +11,8 @@ Pipeline (one bar = 1 minute, 1 hour, 4 hours or 1 day):
 4. Sizing (guide section 4, smooth non-linear): position = tanh(y_hat / (0.1 * bar volatility)),
    a fraction of the user's maximum position, from -1 (full short) to +1 (full long).
 5. Costs: changing the position by d units costs d * (round-trip cost / 2).
-6. Action gates: the action is "flat" unless the tested edge survives randomness and costs.
+6. Action gates: the action is "flat" unless the tested edge survives randomness, costs, and a
+   one-bar entry delay, and the live record is long enough to judge (MIN_LIVE_SIGNALS).
 
 This describes a model's output. It places no orders.
 """
@@ -27,7 +28,9 @@ from api.services.bars import Interval
 
 MIN_BARS = qa.MIN_RETURNS
 TARGET_FOLDS = 12  # walk-forward folds per scheme, whatever the interval
-MIN_LIVE_SIGNALS = 20  # below this the live record is "too early to tell"
+# Below this the live record is "too early to tell", and the action stays flat. With 20 signals a coin flip lands
+# anywhere from about 28% to 72% right; with 100, from about 40% to 60%.
+MIN_LIVE_SIGNALS = 100
 
 
 # --------------------------------------------------------------------------- building blocks
@@ -135,7 +138,11 @@ def fit_and_test(close: pd.Series, iv: Interval, next_start: pd.Timestamp) -> Di
     full = qa.fit_stack(data, xgb_features=features)
     extended = pd.concat([returns, pd.Series([np.nan], index=pd.DatetimeIndex([next_start]))])
     row = feature_frame(extended, iv).iloc[[-1]].drop(columns="target")
-    base = {"ar1": float(full.ar1.predict(row)[0]), "xgboost": float(full.xgb.predict(row)[0]), "online": float(full.online.predict(row)[0])}
+    base = {
+        "ar1": float(full.ar1.predict(row)[0]),
+        "xgboost": float(full.xgb.predict(row)[0]),
+        "online": float(full.online.predict(row)[0]),
+    }
     forecast = float(qa.meta_predict(full.meta, np.array([[base["ar1"], base["xgboost"], base["online"]]]))[0])
     full_volatility = float(data["target"].std(ddof=1))
 
@@ -188,10 +195,25 @@ def _slot(row: pd.DataFrame, iv: Interval) -> Optional[int]:
 # --------------------------------------------------------------------------- light part (per request)
 
 
+def delayed(position: np.ndarray, breaks: Optional[np.ndarray] = None) -> np.ndarray:
+    """
+    The position you can actually hold: each signal acted on one bar late. The backtest scores a signal from the
+    close of the bar it was made on, which no one can trade at. The first bar of a session starts flat.
+    """
+    position = np.asarray(position, float)
+    late = np.concatenate([[0.0], position[:-1]]) if len(position) else position.copy()
+    if breaks is not None:
+        late[np.asarray(breaks, bool)] = 0.0
+    return late
+
+
 def backtest_net(fit: Dict, cost_bps: float, iv: Interval) -> Dict:
-    """What following the sized position would have earned on test bars, after costs."""
+    """What following the sized position would have earned on test bars, after costs, on time and one bar late."""
     position = size_position(fit["oos_stacked"], fit["bar_volatility_train"])
     net = net_returns(position, fit["y_test"], cost_bps, fit["breaks"])
+    late = qa.edge_metrics(
+        net_returns(delayed(position, fit["breaks"]), fit["y_test"], cost_bps, fit["breaks"]), iv.periods_per_year
+    )
     equity, drawdown = qa.equity_and_drawdown(net)
     hold, _ = qa.equity_and_drawdown(fit["y_test"])
     edge = qa.edge_metrics(net, iv.periods_per_year)
@@ -206,6 +228,7 @@ def backtest_net(fit: Dict, cost_bps: float, iv: Interval) -> Dict:
         "max_drawdown": float(drawdown.min()) if len(drawdown) else 0.0,
         "dates": [_stamp(t, iv) for t in fit["test_index"]],
         "expected_move_bps": float(np.mean(np.abs(fit["oos_stacked"])) * 1e4),
+        "one_bar_late": {"expected_value": late["expected_value"], "sharpe": late["sharpe"]},
     }
 
 
@@ -249,12 +272,20 @@ def gates(fit: Dict, net: Dict, live_verdict: str, strength: float, iv: Interval
             f"{net['cost_bps']:.1f} bps round-trip cost.",
         },
         {
+            "id": "after_costs_late",
+            "label": "Profitable one bar late",
+            "passed": bool((net["one_bar_late"]["expected_value"] or 0) > 0),
+            "detail": f"Acting on each signal one bar late, as you would in practice, it earned "
+            f"{(net['one_bar_late']['expected_value'] or 0) * 1e4:+.2f} bps per bar after costs.",
+        },
+        {
             "id": "live_record",
-            "label": "Live record not failing",
-            "passed": live_verdict != "underperforming",
-            "detail": "The live hit rate is clearly below the backtest."
-            if live_verdict == "underperforming"
-            else "No sign yet that the live signals do worse than the backtest.",
+            "label": "Live record long enough and not failing",
+            "passed": live_verdict in ("in_line", "outperforming"),
+            "detail": {
+                "underperforming": "The live hit rate is clearly below the backtest.",
+                "too_early": f"Fewer than {MIN_LIVE_SIGNALS} live signals are scored, so luck could still explain any result.",
+            }.get(live_verdict, "The live hit rate is inside or above the range the backtest predicts."),
         },
         {
             "id": "strength",

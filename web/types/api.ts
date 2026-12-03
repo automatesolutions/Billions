@@ -212,7 +212,7 @@ export const QUANT_INTERVALS = ['1m', '1h', '4h', '1d'] as const;
 export type QuantInterval = (typeof QUANT_INTERVALS)[number];
 
 export interface QuantGate {
-  id: 'same_session' | 'beats_random' | 'walk_forward' | 'after_costs' | 'live_record' | 'strength';
+  id: 'same_session' | 'beats_random' | 'walk_forward' | 'after_costs' | 'after_costs_late' | 'live_record' | 'strength';
   label: string;
   passed: boolean;
   detail: string;
@@ -328,6 +328,8 @@ export interface QuantOk extends QuantBase {
       max_drawdown: number;
       dates: string[];
       expected_move_bps: number;
+      /** The same sized strategy acting on each signal one bar late, as you would in practice. */
+      one_bar_late: { expected_value: number | null; sharpe: number | null };
     };
     walk_forward: QuantWalk[];
     random_baseline: RandomBaseline & { beats_random: boolean };
@@ -529,6 +531,50 @@ export interface AccuracyCount {
   events: number;
 }
 
+export interface LeadLagGuideStats {
+  trades: number;
+  mean_pct: number | null;
+  low_pct: number | null;
+  high_pct: number | null;
+  win_rate: number | null;
+}
+
+export interface LeadLagGuideSide {
+  all: LeadLagGuideStats;
+  out_of_sample: LeadLagGuideStats & {
+    gross_mean_pct: number | null;
+    exits: { take_profit: number; stop_loss: number; time: number };
+  };
+}
+
+/** The bot's rules replayed on the research bars: one bar late, after the round-trip cost. */
+export interface LeadLagGuide {
+  rules: {
+    threshold_pct: number;
+    lookback_seconds: number;
+    max_wait_seconds: number;
+    cooldown_seconds: number;
+    delay_seconds: number;
+    follower_max_move_pct: number;
+    take_profit_pct: number;
+    stop_loss_pct: number;
+  };
+  cost: { bps: number; source: string };
+  /** The follower's last close in the research data, for sizing only. */
+  follower_price: number;
+  price_date: string;
+  long_only: LeadLagGuideSide;
+  both_sides: LeadLagGuideSide;
+}
+
+/** Benjamini-Hochberg across the pairs stored for one run date. Absent for one-off analyses. */
+export interface LeadLagFdr {
+  q: number;
+  q_value: number;
+  passes: boolean;
+  pairs_in_run: number;
+}
+
 export interface LeadLagResult {
   status: 'ok' | 'not_enough_data';
   message?: string;
@@ -546,6 +592,11 @@ export interface LeadLagResult {
   events: number;
   hits: number;
   p_value: number | null;
+  /** Out-of-sample only. Older stored rows get it rebuilt by the API. */
+  oos_p_value?: number | null;
+  /** Missing on rows stored before the guide existed. */
+  guide?: LeadLagGuide | null;
+  fdr?: LeadLagFdr | null;
   in_sample: AccuracyCount & { days: number };
   out_of_sample: AccuracyCount & { days: number; direction_held: boolean | null };
   avg_follower_move_pct: number | null;
@@ -556,7 +607,17 @@ export interface LeadLagResult {
   last_updated?: string;
   details?: {
     xcorr: { lag_seconds: number; corr: number | null }[];
-    event_path: { offset_seconds: number; leader_pct: number; follower_pct: number }[];
+    /** Correlations inside ±noise_band are within noise. Missing on older rows. */
+    noise_band?: number | null;
+    /** follower_low and follower_high: 95% band for the average follower path. Missing on older rows. */
+    event_path: { offset_seconds: number; leader_pct: number; follower_pct: number; follower_low?: number | null; follower_high?: number | null }[];
+    /** The newest-days event with the median follower move. Missing on older rows. */
+    example_event?: {
+      time: string;
+      leader_move_pct: number;
+      follower_move_pct: number;
+      points: { offset_seconds: number; leader_pct: number; follower_pct: number }[];
+    } | null;
     lag_histogram: { lag_seconds: number; count: number }[];
     daily: { day: string; accuracy: number | null; events: number }[];
   };
