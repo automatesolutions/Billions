@@ -3,6 +3,7 @@ import { generalSans } from './fonts';
 import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
 import { ServiceWorker } from '@/components/service-worker';
+import { InstallBar } from '@/components/install-bar';
 import { TOKENS } from '@/lib/tokens';
 import './globals.css';
 
@@ -37,6 +38,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         </main>
         <SiteFooter />
         <ServiceWorker />
+        <InstallBar />
       </body>
     </html>
   );

@@ -30,6 +30,7 @@ Full analysis page: [docs/screenshots/analysis-desktop-full.png](docs/screenshot
 | `/lead-lag` | Lead-lag research: analyze any two stocks or ETFs, a ranked table of the day's best pairs, pair details, your watchlist, and scans |
 | `/bot` | The paper bot: pick a strategy and risk limits, start, stop, or kill it, and watch the account, positions, orders, lead-lag timings, and decision log |
 | `/methodology` | How every number is made, in plain words |
+| `/install` | How to add BILLIONS to the home screen of an iPhone or Android phone. Phones also see an install bar at the bottom of every page until they install the app or close the bar |
 
 The header on every page has a ticker search, so you can open any NASDAQ stock's analysis from anywhere.
 

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - paper bot and lead-lag research
 
+### Added: install on iPhone and Android
+- **Install bar** on phones: a slim bar at the bottom of every page. On Android Chrome, *Install app* opens the browser's install dialog. On iPhone, *How to install* opens the steps, because iOS doesn't let a website install itself. Closing the bar hides it on that device, and it never shows inside the installed app.
+- **`/install` page** with numbered steps for iPhone (Safari, Share, Add to Home Screen) and Android (Chrome, menu, Install app), with your phone's steps first. Linked from the footer.
+- The web app manifest now has an `id`, so the installed app keeps its identity if the start page changes.
+
 ### Added: slow bad news
 - **Slow bad news** (`/quant/slow-bad-news`, `GET /api/v1/slow-bad-news`, `GET /api/v1/slow-bad-news/stock/{ticker}`): tests whether stocks that slide on many small down days keep falling behind SPY ("frog in the pan", Da, Gurun, and Warachka, 2014). It uses 10 years of free Yahoo daily closes for the NASDAQ universe.
   - The losers are the bottom 20% by 3- or 6-month return, screened at $3 and $15M a day. The information-discreteness "slide score" splits them into slow slides and sudden drops, which gives 6 versions. The main test is the 3-month slow slide, set before looking.
