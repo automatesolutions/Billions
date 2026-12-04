@@ -79,7 +79,7 @@ export function LeadLagView() {
       <AnalyzePanel onResult={open} />
       <ResultsPanel onOpen={open} selectedKey={selected?.pair_key} />
       {selected && <PairDetail result={selected} history={history} market={market} onClose={() => setSelected(null)} />}
-      <div className="grid gap-md lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-md lg:grid-cols-2">
         <ScanPanel />
         <WatchlistPanel />
       </div>
@@ -348,7 +348,7 @@ function PairDetail({
 
           <LeadLagGuidePanel result={r} market={market} />
 
-          <div className="grid gap-md lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-md lg:grid-cols-2">
             <ChartBlock title="Who moves first: correlation by lag">
               {d && <RelationshipChart xcorr={d.xcorr} noiseBand={d.noise_band} lagSeconds={r.lag_seconds} barSeconds={r.bar_seconds} />}
             </ChartBlock>
@@ -566,7 +566,7 @@ function WatchlistPanel() {
       </ul>
       {candidates.length > 0 && (
         <details className="mt-sm">
-          <summary className="cursor-pointer text-caption-upper uppercase text-body hover:text-ink">Suggestions ({candidates.length})</summary>
+          <summary className="flex min-h-lg cursor-pointer items-center text-caption-upper uppercase text-body hover:text-ink">Suggestions ({candidates.length})</summary>
           <ul className="mt-xs flex flex-col">
             {candidates.map((c) => (
               <li key={`${c.a}-${c.b}`} className="flex items-center justify-between gap-xs border-b border-hairline py-xxs text-body-sm">
@@ -577,7 +577,7 @@ function WatchlistPanel() {
                   {c.why}
                 </span>
                 {!watched.has([c.a, c.b].sort().join('|')) && (
-                  <button type="button" onClick={() => change(addWatch(c.a, c.b))} className="text-button uppercase text-ink hover:underline">
+                  <button type="button" onClick={() => change(addWatch(c.a, c.b))} className="flex min-h-lg shrink-0 items-center px-xs text-button uppercase text-ink hover:underline">
                     Add
                   </button>
                 )}

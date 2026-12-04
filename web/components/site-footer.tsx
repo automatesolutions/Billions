@@ -28,8 +28,8 @@ const COLUMNS = [
 export function SiteFooter() {
   return (
     <footer className="mt-xxl border-t border-hairline">
-      <div className="mx-auto grid max-w-content gap-lg px-xs py-xl sm:px-md md:grid-cols-5">
-        <div className="flex flex-col gap-xs md:col-span-2">
+      <div className="mx-auto grid max-w-content grid-cols-2 gap-x-sm gap-y-lg px-xs py-lg sm:px-md sm:py-xl md:grid-cols-5">
+        <div className="col-span-2 flex flex-col gap-xs">
           <Logo />
           <p className="max-w-prose text-body-sm">
             Stocks moving unusually far from the pack, with a tested quant analysis of each. Prices from Yahoo Finance. They can

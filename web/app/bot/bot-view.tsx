@@ -205,7 +205,7 @@ export function BotView() {
         </p>
       )}
 
-      <div className="grid gap-md lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+      <div className="grid grid-cols-1 gap-md lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <Panel id="settings" label={running ? 'Running. Stop to change settings.' : 'Choose and start'} title="Strategy">
           <SettingsForm
             form={form}

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - paper bot and lead-lag research
 
+### Changed: phone and tablet layout
+- **Tab bar** at the bottom of the screen below 1024 px, with an icon and label for Outliers, Quant, Lead-lag, Bot, and Methods. The header nav shows from 1024 px up.
+- **Shorter header** on phones: the logo mark and the ticker search share one row, so the header is 65 px instead of 185 px.
+- **No sideways scrolling**: fixed the nav that ran past the screen edge, and the Bot page, which was 690 px wide on a 390 px phone. Forms now shrink to fit (`fieldset { min-width: 0 }`), and every grid that sets columns only on wide screens now has one column on phones.
+- **Install bar** redesigned: one row with the logo, "BILLIONS app", an *Install* button, and close. It sits above the tab bar on a solid background.
+- **iPhone safe areas**: the installed app keeps the header below the notch and the tab bar above the home indicator.
+- Less padding in page heads on phones, two footer link columns side by side, and 48 px tap targets for the lead-lag suggestions.
+
 ### Added: install on iPhone and Android
 - **Install bar** on phones: a slim bar at the bottom of every page. On Android Chrome, *Install app* opens the browser's install dialog. On iPhone, *How to install* opens the steps, because iOS doesn't let a website install itself. Closing the bar hides it on that device, and it never shows inside the installed app.
 - **`/install` page** with numbered steps for iPhone (Safari, Share, Add to Home Screen) and Android (Chrome, menu, Install app), with your phone's steps first. Linked from the footer.

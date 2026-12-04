@@ -224,7 +224,7 @@ function ActionPanel({ data }: { data: QuantOk }) {
         : `The model leans ${a.model_direction === 'long' ? 'buy' : 'sell'} (${bps(a.forecast_log_return)} expected over the next ${bar}), but ${failed.length} ${failed.length === 1 ? 'check fails' : 'checks fail'}, so the guide holds no position until every check passes.`;
   return (
     <Panel id="action" label={`Next bar · starts ${barTime(a.for_bar)}`} title="What to do on the next bar">
-      <div className="grid gap-md lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-md lg:grid-cols-3">
         <div data-reveal className="flex flex-col gap-sm lg:col-span-2">
           <span className="text-caption-upper uppercase text-primary">{PAPER_ONLY}</span>
           <HonestyBanner state={honesty.state} reasons={honesty.reasons} blockers={honesty.blockers} />
@@ -613,7 +613,7 @@ function BacktestPanel({ data }: { data: QuantOk }) {
           {percent(bt.net.avg_turnover, 0)} of the maximum per bar on average, and every move pays half a round trip.
         </p>
 
-        <div className="grid gap-md lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-md lg:grid-cols-2">
           <section aria-labelledby="q-wf-title" data-reveal>
             <h3 id="q-wf-title" className="text-title-sm text-ink">Walk-forward</h3>
             <p className="text-body-md">Re-fit in steps through the second half of the data, tested only on the bars that follow.</p>

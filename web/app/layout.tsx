@@ -4,6 +4,7 @@ import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
 import { ServiceWorker } from '@/components/service-worker';
 import { InstallBar } from '@/components/install-bar';
+import { TabBar } from '@/components/tab-bar';
 import { TOKENS } from '@/lib/tokens';
 import './globals.css';
 
@@ -26,12 +27,17 @@ export const viewport: Viewport = {
   colorScheme: 'dark',
   width: 'device-width',
   initialScale: 1,
+  // Lets the tab bar sit above the iPhone home indicator.
+  viewportFit: 'cover',
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" className={generalSans.variable} suppressHydrationWarning>
-      <body className="flex min-h-dvh flex-col" suppressHydrationWarning>
+      <body
+        className="flex min-h-dvh flex-col pb-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom))] lg:pb-0"
+        suppressHydrationWarning
+      >
         <SiteHeader />
         <main id="main" className="mx-auto w-full max-w-content flex-1 px-xs pt-md sm:px-md">
           {children}
@@ -39,6 +45,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <SiteFooter />
         <ServiceWorker />
         <InstallBar />
+        <TabBar />
       </body>
     </html>
   );

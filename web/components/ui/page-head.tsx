@@ -11,7 +11,7 @@ export function PageHead({ eyebrow, title, children }: { eyebrow: ReactNode; tit
         <div className="bg-grid absolute inset-0 [mask-image:linear-gradient(to_left,black,transparent_70%)]" />
         <div className="bg-livery absolute -right-xl -top-xxl size-[420px] rounded-full opacity-25 blur-3xl" />
       </div>
-      <div className="mx-auto flex max-w-content flex-col gap-xs px-xs pb-lg pt-xl sm:px-md">
+      <div className="mx-auto flex max-w-content flex-col gap-xs px-xs pb-md pt-md sm:px-md sm:pb-lg sm:pt-xl">
         <p className="flex items-center gap-xs text-caption-upper uppercase text-body">
           <span className="stripe" />
           {eyebrow}

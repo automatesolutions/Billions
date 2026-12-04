@@ -162,7 +162,7 @@ function Strategies() {
   return (
     <section aria-labelledby="strategies-title" className="flex flex-col gap-md pt-xxl">
       <SectionHead eyebrow="Three horizons" title="Pick how far you look back" id="strategies-title" />
-      <ul className="grid gap-px border border-hairline bg-hairline md:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-px border border-hairline bg-hairline md:grid-cols-3">
         {STRATEGIES.map((s, i) => {
           const c = STRATEGY_COPY[s];
           return (
@@ -216,7 +216,7 @@ function Livery() {
             </ButtonLink>
           </div>
         </div>
-        <dl className="grid content-end gap-sm sm:grid-cols-3 lg:grid-cols-1">
+        <dl className="grid grid-cols-1 content-end gap-sm sm:grid-cols-3 lg:grid-cols-1">
           {PROOF.map((p) => (
             <div key={p.k} className="flex flex-col gap-xxxs border-t border-on-primary/40 pt-xs">
               <dt className="text-number-lg tabular text-on-primary">{p.k}</dt>

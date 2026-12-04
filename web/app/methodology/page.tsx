@@ -47,7 +47,7 @@ export default function MethodologyPage() {
           BILLIONS measures how unusual a stock&apos;s recent move is, then tests whether its past returns show any edge.
           It describes data. It doesn&apos;t tell you what to do.
         </p>
-        <nav aria-label="On this page" className="grid gap-px border border-hairline bg-hairline mt-xs text-nav uppercase sm:grid-cols-2 lg:grid-cols-3">
+        <nav aria-label="On this page" className="grid grid-cols-1 gap-px border border-hairline bg-hairline mt-xs text-nav uppercase sm:grid-cols-2 lg:grid-cols-3">
           {SECTIONS.map((s, i) => (
             <a
               key={s.id}

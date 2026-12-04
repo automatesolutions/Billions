@@ -48,7 +48,7 @@ export function SlowBadNewsView({ data }: { data: SlowBadNewsOk }) {
       <Panel id="charts" label={variantName(variant)} title="What happened after the list came out">
         <div className="flex flex-col gap-md">
           <VersionSelect data={data} value={chosen} onChange={setChosen} />
-          <div className="grid gap-md lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-md lg:grid-cols-2">
             <ChartBlock title={`Average path on the newest ${variant.out_of_sample.periods} months`}>
               <SlidePathChart variant={variant} costPct={data.costs.per_period_pct} benchmark={data.benchmark} />
             </ChartBlock>
