@@ -12,6 +12,10 @@ Lead-lag research around the engine: data loading, candidate pairs, scans, stora
   at 5 requests a minute. estimate() says how long that takes before you start.
 - Daily job: after each trading day's close (plus a delay for the data to settle),
   rescan your watchlist and the candidates and store the results under that date.
+- Costs: each follower's round-trip cost is the live IEX spread when Alpaca keys are set
+  (one free quote request per pair), else the 10 bps default.
+- Significance: results are read back with a Benjamini-Hochberg correction across all
+  pairs stored for the same run date, computed on read so stored rows never change.
 """
 
 import logging
@@ -28,7 +32,7 @@ from api.config import settings
 from api.database import SessionLocal
 from api.models import LeadLagResult, LeadLagWatch, PerfMetric
 from api.services import alpaca_data, market_calendar, polygon
-from api.services.lead_lag import EngineParams, analyze_pair
+from api.services.lead_lag import FDR_Q, EngineParams, analyze_pair, bh_adjust, oos_p_value
 from api.services.prices import normalize_ticker
 
 logger = logging.getLogger(__name__)
@@ -142,6 +146,13 @@ def _cached(ticker: str, source: str, start: date, end: date) -> bool:
     return polygon.is_cached(ticker, 1, resolution(source)[1], start, end)
 
 
+def follower_cost(ticker: str) -> Dict:
+    """Round-trip cost for trading the follower: live IEX spread with Alpaca keys, else the default."""
+    from api.services.quant import round_trip_cost  # deferred: quant pulls in the model stack
+
+    return round_trip_cost(ticker)
+
+
 def tickers_of(pairs: Iterable[Dict]) -> List[str]:
     return sorted({t for p in pairs for t in (p["a"], p["b"])})
 
@@ -199,22 +210,51 @@ def store_result(db: Session, result: Dict, run_date: date, trigger: str) -> Non
         db.rollback()
 
 
+def stored_oos_p(payload: Dict) -> Optional[float]:
+    """The out-of-sample p-value. Rows stored before it existed get it from their out-of-sample hit rate and count."""
+    if payload.get("status") != "ok":
+        return None
+    if payload.get("oos_p_value") is not None:
+        return payload["oos_p_value"]
+    oos = payload.get("out_of_sample") or {}
+    if not oos.get("events") or oos.get("accuracy") is None:
+        return None
+    return oos_p_value(round(oos["accuracy"] * oos["events"]), oos["events"])
+
+
+def with_fdr(payloads: List[Dict]) -> List[Dict]:
+    """Copies of the payloads with `oos_p_value` and `fdr` filled in. The correction runs within each run date."""
+    out = [dict(p) for p in payloads]
+    by_run: Dict[Optional[str], List[int]] = {}
+    for i, p in enumerate(out):
+        p["oos_p_value"] = stored_oos_p(p)
+        by_run.setdefault(p.get("run_date"), []).append(i)
+    for indexes in by_run.values():
+        tested = sum(1 for i in indexes if out[i]["oos_p_value"] is not None)
+        adjusted = bh_adjust([out[i]["oos_p_value"] for i in indexes])
+        for i, adj in zip(indexes, adjusted):
+            out[i]["fdr"] = {"q": FDR_Q, "pairs_in_run": tested, **adj} if adj else None
+    return out
+
+
 def latest_results(db: Session) -> Dict:
     run_date = db.query(LeadLagResult.run_date).order_by(LeadLagResult.run_date.desc()).limit(1).scalar()
     if run_date is None:
         return {"run_date": None, "results": []}
     rows = db.query(LeadLagResult).filter(LeadLagResult.run_date == run_date).all()
-    return {"run_date": run_date.isoformat(), "results": [strip_details(r.payload) for r in rows]}
+    return {"run_date": run_date.isoformat(), "results": [strip_details(p) for p in with_fdr([r.payload for r in rows])]}
 
 
 def pair_history(db: Session, a: str, b: str) -> Dict:
     key = pair_key(a, b)
     rows = db.query(LeadLagResult).filter(LeadLagResult.pair_key == key).order_by(LeadLagResult.run_date).all()
-    return {
-        "pair_key": key,
-        "history": [strip_details(r.payload) for r in rows],
-        "latest": rows[-1].payload if rows else None,
-    }
+    if not rows:
+        return {"pair_key": key, "history": [], "latest": None}
+    # The correction needs every pair from the same runs, not only this one.
+    runs = db.query(LeadLagResult).filter(LeadLagResult.run_date.in_({r.run_date for r in rows})).all()
+    corrected = {(p["run_date"], p["pair_key"]): p for p in with_fdr([r.payload for r in runs])}
+    mine = [corrected[(r.payload["run_date"], key)] for r in rows]
+    return {"pair_key": key, "history": [strip_details(p) for p in mine], "latest": mine[-1]}
 
 
 # ---------------------------------------------------------------- watchlist
@@ -266,9 +306,10 @@ class ScanRunning(Exception):
 class ScanManager:
     """At most one scan at a time. The rate limiter inside each data client does the queuing."""
 
-    def __init__(self, session_factory=SessionLocal, loader: Optional[Callable] = None):
+    def __init__(self, session_factory=SessionLocal, loader: Optional[Callable] = None, cost_for: Optional[Callable] = None):
         self._session_factory = session_factory
         self._loader = loader
+        self._cost_for = cost_for
         self._lock = threading.Lock()
         self.job: Optional[Dict] = None
         self._thread: Optional[threading.Thread] = None
@@ -339,7 +380,10 @@ class ScanManager:
                     a, b = pair["a"], pair["b"]
                     if a in closes and b in closes:
                         try:
-                            result = analyze_pair(a, closes[a], b, closes[b], params, bar_seconds=bar_seconds)
+                            result = analyze_pair(
+                                a, closes[a], b, closes[b], params,
+                                bar_seconds=bar_seconds, cost_for=self._cost_for or follower_cost,
+                            )
                             store_result(db, {**result, "source": source}, run_date, trigger)
                         except Exception as exc:  # noqa: BLE001 - one bad pair must not end the scan
                             logger.exception("Lead-lag analysis failed for %s/%s", a, b)

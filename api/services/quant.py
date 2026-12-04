@@ -300,9 +300,13 @@ def get_quant(db: Session, ticker: str, key: str, fetch: Optional[Callable] = No
         if not fit["regime"]["significant"]:
             caveats.append("The AR(1) weight is not statistically different from zero, so the regime label is weak.")
         if cost["source"] == "default":
-            caveats.append(f"Costs use a default {DEFAULT_COST_BPS:.0f} bps round trip. Add Alpaca keys to use the live spread.")
+            caveats.append(
+                f"Costs use a default {DEFAULT_COST_BPS:.0f} bps round trip. Add Alpaca keys to use the live spread."
+            )
         if iv.key == "1m":
-            caveats.append("Yahoo's 1-minute bars arrive up to a minute late, so live 1-minute signals are already stale when shown.")
+            caveats.append(
+                "Yahoo's 1-minute bars arrive up to a minute late, so live 1-minute signals are already stale when shown."
+            )
 
         return _clean(
             {

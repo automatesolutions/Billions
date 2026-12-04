@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { CountUp, useReveal } from '@/components/motion';
 import { Direction } from '@/components/direction';
 import { Metric } from '@/components/analysis/metric';
+import { Meaning } from '@/components/ui/definition';
 import { Microstructure, useQuote } from '@/components/analysis/microstructure';
 import { StrengthGauge } from '@/components/analysis/strength-gauge';
 import { Badge } from '@/components/ui/badge';
@@ -121,10 +122,10 @@ function FullAnalysis({ data }: { data: AnalysisOk }) {
 
       <Panel id="edge" label={`Out-of-sample · ${data.edge.n} test days`} title="Edge of the signal">
         <dl className="grid grid-cols-2 gap-sm lg:grid-cols-5">
-          <Metric label="Expected value" value={bps(data.edge.expected_value ?? NaN)} note="Per day, before costs" />
-          <Metric label="Win rate" value={percent(data.edge.win_rate)} note={`${percent(data.edge.avg_win, 2)} avg win`} />
+          <Metric label="Expected value" value={bps(data.edge.expected_value ?? NaN)} note="Per day, before costs" define="quant.ev" />
+          <Metric label="Win rate" value={percent(data.edge.win_rate)} note={`${percent(data.edge.avg_win, 2)} avg win`} define="quant.hitRate" />
           <Metric label="Avg loss" value={percent(data.edge.avg_loss, 2)} note="On losing days" />
-          <Metric label="Sharpe" value={ratio(data.edge.sharpe)} note="Annualized" />
+          <Metric label="Sharpe" value={ratio(data.edge.sharpe)} note="Annualized" define="quant.sharpe" />
           <Metric label="Max drawdown" value={percent(data.edge.max_drawdown)} note="Of the signal" />
         </dl>
         <div className="mt-md">
@@ -171,7 +172,9 @@ function SignalSummary({ data }: { data: AnalysisOk }) {
             </span>
           </div>
           <StrengthGauge strength={signal.strength} direction={signal.direction} muted={!baseline.beats_random} />
+          <Meaning id="quant.strength" className="max-w-prose" />
           <EdgeVerdict beats={baseline.beats_random} percentile={baseline.percentile} pValue={baseline.p_value} />
+          <Meaning id="quant.randomBaseline" className="max-w-prose" />
         </div>
         <dl data-reveal className="flex flex-col gap-xxxs border-t border-hairline pt-xs lg:border-l lg:border-t-0 lg:pl-md lg:pt-0">
           <dt className="text-caption-upper uppercase text-body">Regime</dt>
@@ -301,6 +304,7 @@ function Validation({ data }: { data: AnalysisOk }) {
       <section aria-labelledby="wf-title" data-reveal>
         <h3 id="wf-title" className="text-title-sm text-ink">Walk-forward</h3>
         <p className="text-body-md">The stack is re-fit every month and tested only on the month that follows.</p>
+        <Meaning id="quant.walkForward" />
         <table className="mt-xs w-full border-collapse text-left">
           <thead>
             <tr className="border-b border-hairline text-caption-upper uppercase text-body">
@@ -375,7 +379,7 @@ function CostCheck({ data, spreadBps }: { data: AnalysisOk; spreadBps: number | 
           </p>
         )}
         <dl className="grid grid-cols-2 gap-xs pt-xs">
-          <Metric label="Avg forecast move" value={`${cc.expected_move_bps.toFixed(1)} bps`} note="Per day, test period" />
+          <Metric label="Avg forecast move" value={`${cc.expected_move_bps.toFixed(1)} bps`} note="Per day, test period" define="quant.costCheck" />
           <Metric label="Next session" value={`${cc.latest_move_bps.toFixed(1)} bps`} note="Size of the latest forecast" />
         </dl>
         <p className="flex items-start gap-xxs text-body-md text-ink" role="status">

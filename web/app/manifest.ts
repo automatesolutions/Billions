@@ -6,6 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'BILLIONS',
     short_name: 'BILLIONS',
     description: 'Outlier stocks, measured and explained. Information only.',
+    id: '/',
     start_url: '/outliers/swing',
     scope: '/',
     display: 'standalone',

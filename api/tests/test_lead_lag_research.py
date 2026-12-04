@@ -31,6 +31,7 @@ def keys(monkeypatch):
     monkeypatch.setattr(settings, "POLYGON_API_KEY", "k")
     monkeypatch.setattr(settings, "LEAD_LAG_SOURCE", "polygon")
     monkeypatch.setattr(settings, "POLYGON_SECOND_BARS", False)
+    monkeypatch.setattr(settings, "ALPACA_API_KEY", "")  # costs use the default, never a live quote
     polygon.clear_cache()
 
 
@@ -215,6 +216,8 @@ def test_scan_results_and_history_endpoints(client, scans, monkeypatch):
     assert results["results"][0]["leader"] == "NVDA"
     history = client.get("/api/v1/lead-lag/pairs/AMD/NVDA").json()
     assert len(history["history"]) == 1 and history["latest"]["details"]["lag_histogram"]
+    assert history["latest"]["guide"]["rules"]["delay_seconds"] == 60 and history["latest"]["fdr"]["pairs_in_run"] == 1
+    assert set(history["market"]) >= {"is_open", "state"}
 
 
 def test_results_empty_before_any_scan(client, scans):

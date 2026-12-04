@@ -18,8 +18,8 @@ from slowapi.middleware import SlowAPIMiddleware
 from api.config import settings
 from api.database import init_db
 from api.limits import limiter
-from api.routers import analysis, bot, lead_lag, outliers, quant, quotes
-from api.services import lead_lag_research
+from api.routers import analysis, bot, lead_lag, outliers, quant, quotes, slow_bad_news
+from api.services import lead_lag_research, slow_bad_news_research
 from api.services import outliers as outlier_service
 from api.services import quant as quant_service
 from api.services.bot import runner as bot_runner
@@ -37,12 +37,15 @@ async def lifespan(app: FastAPI):
         quant_service.start_scheduler()
     if settings.LEAD_LAG_SCHEDULER:
         lead_lag_research.start_scheduler()
+    if settings.SLOW_BAD_NEWS_SCHEDULER:
+        slow_bad_news_research.start_scheduler()
     if settings.BOT_ENABLED and not settings.BOT_ADMIN_TOKEN:
         logger.warning("The paper bot is on with no BOT_ADMIN_TOKEN. Anyone who can reach this API can start it.")
     yield
     outlier_service.stop_scheduler()
     quant_service.stop_scheduler()
     lead_lag_research.stop_scheduler()
+    slow_bad_news_research.stop_scheduler()
     bot_runner.runner.stop("The API shut down.")
 
 
@@ -89,6 +92,7 @@ app.include_router(quotes.router, prefix=settings.API_V1_PREFIX)
 app.include_router(quant.router, prefix=settings.API_V1_PREFIX)
 app.include_router(bot.router, prefix=settings.API_V1_PREFIX)
 app.include_router(lead_lag.router, prefix=settings.API_V1_PREFIX)
+app.include_router(slow_bad_news.router, prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/health")

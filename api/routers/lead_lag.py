@@ -15,6 +15,7 @@ from api.config import settings
 from api.database import get_db
 from api.limits import limiter
 from api.services import lead_lag_research as research
+from api.services import market_calendar
 from api.services.lead_lag import EngineParams, analyze_pair
 
 logger = logging.getLogger(__name__)
@@ -74,7 +75,9 @@ def post_analyze(request: Request, response: Response, body: AnalyzeBody):
             status_code=404, detail=f"No intraday bars found for {missing} in the last {body.days} trading days."
         )
     params = EngineParams(body.threshold_pct, body.lookback_seconds, body.max_wait_seconds)
-    result = analyze_pair(body.a, a, body.b, b, params, bar_seconds=research.resolution(source)[0])
+    result = analyze_pair(
+        body.a, a, body.b, b, params, bar_seconds=research.resolution(source)[0], cost_for=research.follower_cost
+    )
     response.headers["Cache-Control"] = "no-store"
     return {**result, "source": source, "start": start.isoformat(), "end": end.isoformat()}
 
@@ -123,7 +126,8 @@ def get_pair(a: str, b: str, db: Session = Depends(get_db)):
         a, b = research.clean_pair(a, b)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    return research.pair_history(db, a, b)
+    # The market state lets the execution guide say "the market is closed" without a second request.
+    return {**research.pair_history(db, a, b), "market": market_calendar.market_state()}
 
 
 @router.get("/candidates")

@@ -4,7 +4,7 @@ import { PageHead } from '@/components/ui/page-head';
 
 export const metadata: Metadata = {
   title: 'Methodology',
-  description: 'How BILLIONS finds outliers and tests each stock, in plain language, with the limits of the data.',
+  description: 'How BILLIONS finds outliers, tests each stock, and measures lead-lag, in plain language, with the limits of the data.',
   alternates: { canonical: '/methodology' },
 };
 
@@ -12,6 +12,9 @@ const SECTIONS = [
   { id: 'outliers', title: 'How outliers are found' },
   { id: 'analysis', title: 'How a stock is analyzed' },
   { id: 'validation', title: 'How the models are checked' },
+  { id: 'quant', title: 'How the Quant page works' },
+  { id: 'lead-lag', title: 'How lead-lag is measured' },
+  { id: 'slow-bad-news', title: 'How slow bad news is tested' },
   { id: 'limits', title: 'Limits of the data' },
 ];
 
@@ -44,7 +47,7 @@ export default function MethodologyPage() {
           BILLIONS measures how unusual a stock&apos;s recent move is, then tests whether its past returns show any edge.
           It describes data. It doesn&apos;t tell you what to do.
         </p>
-        <nav aria-label="On this page" className="grid gap-px border border-hairline bg-hairline mt-xs text-nav uppercase sm:grid-cols-2 lg:grid-cols-4">
+        <nav aria-label="On this page" className="grid gap-px border border-hairline bg-hairline mt-xs text-nav uppercase sm:grid-cols-2 lg:grid-cols-3">
           {SECTIONS.map((s, i) => (
             <a
               key={s.id}
@@ -160,14 +163,128 @@ export default function MethodologyPage() {
           </li>
           <li>
             <strong>Checks.</strong> The action is flat unless the model beats 95% of random strategies, holds up in
-            walk-forward, makes money after costs, has a live record that isn&apos;t failing, and has a clear lean.
+            walk-forward, makes money after costs, still makes money when you act one bar late, has at least 100 scored live
+            signals that aren&apos;t failing, and has a clear lean.
+          </li>
+          <li>
+            <strong>Timing.</strong> The backtest scores each signal from the close of the bar it was made on. No one can trade
+            at that price, so a second check acts on every signal one bar late, after costs. Both must make money.
           </li>
           <li>
             <strong>Is it working?</strong> Every signal is saved when its bar closes and scored when the next bar closes. The
             live hit rate is compared with the range the backtest predicts for that many signals. Below that range, the page
-            says &ldquo;Not working&rdquo;. Before 20 scored signals it says it&apos;s too early to tell.
+            says &ldquo;Not working&rdquo;. Before 100 scored signals it says it&apos;s too early to tell, and the action stays
+            flat. With 20 signals, luck alone can land anywhere from about 28% to 72% right. With 100, it stays within about 40%
+            to 60%.
           </li>
         </ul>
+      </Section>
+
+      <Section id="lead-lag" title="How lead-lag is measured">
+        <p>
+          Lead-lag asks whether one stock or ETF tends to move first and another follows. It uses minute bars from Polygon or
+          Alpaca, over the last 60 trading days by default. Each day is handled on its own, so no result crosses the overnight gap.
+        </p>
+        <dl className="flex flex-col gap-xs">
+          <Term name="Leader and lag">
+            We compare the leader&apos;s return in each minute with the follower&apos;s return 1, 2, 3, or more minutes later
+            (cross-correlation). The lag is where that match is strongest, if it clears the noise level. A lag of one bar can also
+            come from stale prices on a thin feed, so we treat it as a warning, not proof.
+          </Term>
+          <Term name="Lead strength">
+            The average correlation when the leader comes first, minus the average when the follower comes first. Above zero means
+            the leader&apos;s moves tend to come first.
+          </Term>
+          <Term name="Direction hit rate">
+            An event is each time the leader moves at least the threshold (0.3% by default) within the lookback. A hit is when the
+            follower moves the same way by the end of the max wait. Events never overlap. It counts direction from the bar the
+            leader moved, before any cost, so it isn&apos;t profit.
+          </Term>
+          <Term name="In sample and out of sample">
+            Which ticker leads is decided on the oldest 70% of days. The newest 30% then test it. If the other ticker leads on the
+            newest days, the direction flipped, and the pair can&apos;t be trusted.
+          </Term>
+          <Term name="P-value and correction">
+            The p-value is the chance that coin flips would match at least this many directions on the newest days. A scan tests
+            about 45 pairs, so a few look significant by luck. We correct across every pair in the same run with the
+            Benjamini-Hochberg method at q = 0.10. Among the pairs that pass, about 1 in 10 or fewer is expected to be luck.
+          </Term>
+          <Term name="Net per trade, one bar late">
+            We replay the paper bot&apos;s own rules on the bars. We skip the event if the follower already moved 0.1%. We enter
+            one bar after the signal, because you can&apos;t trade on the bar the research saw. We exit at a 0.3% take profit, a
+            0.2% stop loss, or the max wait. Then we subtract the round-trip cost: the live IEX spread when we have quotes, else
+            0.10%. The 95% interval is the range the true average per trade most likely sits in.
+          </Term>
+          <Term name="Verdict">
+            Every pair gets one of three verdicts. <strong>Too early to tell</strong> means fewer than 30 events, or fewer than 30
+            paper trades on the newest days. <strong>Not significant after costs</strong> means at least one check failed: the
+            direction flipped, the lag is one bar or missing, the 95% interval includes zero, or the pair doesn&apos;t pass the
+            correction. <strong>Paper test only</strong> means every check passed. Only then does the guide link to the Bot page,
+            and only for paper trades. A pair you analyze on its own isn&apos;t part of a scan run, so it can&apos;t be
+            corrected and never gets Paper test only. The verdict replaces the older Strong and Moderate labels, which
+            didn&apos;t count costs, the entry delay, or the many pairs tested.
+          </Term>
+        </dl>
+        <p>
+          A take profit counts at exactly the target. A stop counts at the minute close where it was crossed, which can be worse
+          than the stop, as a real exit can be. We check trades at minute closes, while the bot watches every trade, so its fills
+          can differ in both directions.
+        </p>
+      </Section>
+
+      <Section id="slow-bad-news" title="How slow bad news is tested">
+        <p>
+          The idea: people don&apos;t like to believe bad news, so they underreact when it arrives a little at a time. A stock
+          that falls on many small down days may keep falling behind, while one that drops on a few big days gets noticed and
+          priced faster. This follows a published finding called &ldquo;frog in the pan&rdquo; (Da, Gurun, and Warachka, 2014).
+        </p>
+        <p>
+          We test it on 10 years of free daily closes from Yahoo for every stock listed on NASDAQ today, against SPY. The rules
+          were set before we looked at the data, and the main test is the 3-month slow slide. The run repeats once a week after
+          the close.
+        </p>
+        <dl className="flex flex-col gap-xs">
+          <Term name="Losers and screens">
+            On each formation day, we take stocks that cost at least $3, trade a median of at least $15M a day over 20 sessions,
+            and have no gaps in the window. The losers are the bottom 20% by return over the lookback (3 or 6 months), and only
+            those that actually fell.
+          </Term>
+          <Term name="Slide score">
+            For a falling stock, the share of up days minus the share of down days over the lookback. A stock that fell on many
+            small down days scores low. The half of the losers with the lowest score is the <strong>slow slide</strong> group.
+            The other half is the <strong>sudden drop</strong> group.
+          </Term>
+          <Term name="Timing">
+            Each group is entered at the close one trading day after the formation day, so nothing uses a price you couldn&apos;t
+            have seen. It&apos;s held 21 trading days, about one month. Months never overlap, so each one is an independent test.
+            A stock with missing prices keeps its last close.
+          </Term>
+          <Term name="Hedged paper-short and costs">
+            The test shorts the group in equal dollars and buys SPY for the same total, so a market move mostly cancels out. Each
+            month pays 0.10% for the stock&apos;s round trip, 0.02% for SPY&apos;s, and borrow at 0.5% a year, about 0.16% in
+            all. The avoid-list result is the same gap before any cost: what skipping the group would have saved.
+          </Term>
+          <Term name="Older and newest months">
+            The oldest 70% of the months are a first look. The newest 30% judge. We need at least 20 newest months before we
+            judge at all.
+          </Term>
+          <Term name="Honesty checks">
+            On the newest months, the average after costs must be above zero, and its 95% interval must not include zero. The
+            older months must not have lost money, so the result is steady. The group must do worse than at least 95% of 1,000
+            random groups of the same size drawn from the same stocks. Last, it must pass after we correct for the 6 versions we
+            tested (2 lookbacks times 3 groups) with the Benjamini-Hochberg method at q = 0.10.
+          </Term>
+          <Term name="Verdict">
+            <strong>Too early to tell</strong> means fewer than 20 newest months. <strong>Not significant after costs</strong>{' '}
+            means at least one check failed, and the page lists which. <strong>Paper test only</strong> means every check
+            passed. The page leads with the main test, not with whichever version looks best.
+          </Term>
+        </dl>
+        <p>
+          The page offers the list two ways. The default is an avoid list: stocks to skip before you paper-buy. The hedged
+          paper-short is opt-in. Neither links to the Bot page. You place any paper order yourself, and nothing here places a
+          real one.
+        </p>
       </Section>
 
       <Section id="limits" title="Limits of the data">
@@ -193,6 +310,20 @@ export default function MethodologyPage() {
           <li>
             About 125 test days is a small sample. A good-looking result can still be luck. The page warns you when the sample
             is small or the model doesn&apos;t beat random.
+          </li>
+          <li>
+            The outlier table is replaced on every scan, so we keep no history of past outliers to test against. The universe is
+            today&apos;s NASDAQ listings, so stocks that were delisted are missing (survivorship). For both reasons, we
+            haven&apos;t measured whether following or fading an outlier makes money.
+          </li>
+          <li>
+            Slow bad news uses today&apos;s NASDAQ list for all 10 years, so stocks delisted since then are missing. Some fell
+            further before they left, and some were bought out at a premium, so the bias can go either way. Borrow fees for
+            hard-to-borrow stocks can be far above the 0.5% a year we assume.
+          </li>
+          <li>
+            Lead-lag uses minute bars. The free Alpaca feed shows IEX trades only, a small share of all volume, so a price can
+            trail the whole market by a bar or more.
           </li>
           <li>Past returns don&apos;t predict future returns reliably. Nothing here is a recommendation.</li>
         </ul>

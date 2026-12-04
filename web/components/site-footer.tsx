@@ -19,12 +19,16 @@ const COLUMNS = [
       { href: '/methodology#limits', label: 'Limits of the data' },
     ],
   },
+  {
+    title: 'App',
+    links: [{ href: '/install', label: 'Install on iPhone or Android' }],
+  },
 ];
 
 export function SiteFooter() {
   return (
     <footer className="mt-xxl border-t border-hairline">
-      <div className="mx-auto grid max-w-content gap-lg px-xs py-xl sm:px-md md:grid-cols-4">
+      <div className="mx-auto grid max-w-content gap-lg px-xs py-xl sm:px-md md:grid-cols-5">
         <div className="flex flex-col gap-xs md:col-span-2">
           <Logo />
           <p className="max-w-prose text-body-sm">

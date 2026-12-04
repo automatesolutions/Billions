@@ -7,6 +7,7 @@ import { ApiError, getBotInfo, getBotStatus, killBot, startBot, stopBot } from '
 import { duration, money, pct, timeSecondsET } from '@/lib/format';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { cn } from '@/lib/utils';
+import { PAPER_CAVEAT } from '@/lib/paper';
 import type { BotChart, BotDecision, BotInfo, BotStartRequest, BotStatus, BotStrategyName, BotTrade } from '@/types/api';
 import { Panel } from '@/components/ui/panel';
 import { Badge } from '@/components/ui/badge';
@@ -44,15 +45,22 @@ function useForm() {
     threshold: from('threshold', '0.3'),
     lookback: from('lookback', '5'),
     maxWait: from('max_wait', '30'),
-    followerMax: '0.1',
-    takeProfit: '0.3',
-    stopLoss: '0.2',
-    cooldown: '60',
-    allowShort: false,
-    source: 'alpaca' as 'alpaca' | 'polygon',
-    maxDollars: '1000',
-    maxOrders: '20',
+    followerMax: from('follower_max', '0.1'),
+    takeProfit: from('take_profit', '0.3'),
+    stopLoss: from('stop_loss', '0.2'),
+    cooldown: from('cooldown', '60'),
+    allowShort: params.get('allow_short') === 'true',
+    source: (params.get('source') === 'polygon' ? 'polygon' : 'alpaca') as 'alpaca' | 'polygon',
+    maxDollars: from('max_dollars', '1000'),
+    maxOrders: from('max_orders', '20'),
   });
+}
+
+/** Set when the form was filled from the lead-lag execution guide. */
+function useGuideOrigin(): { leader: string; follower: string } | null {
+  const params = useSearchParams();
+  if (params.get('from') !== 'lead-lag') return null;
+  return { leader: params.get('leader') ?? '', follower: params.get('followers') ?? '' };
 }
 
 type Form = ReturnType<typeof useForm>[0];
@@ -99,6 +107,7 @@ export function BotView() {
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useForm();
+  const origin = useGuideOrigin();
   const set = <K extends keyof Form>(key: K) => (value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   useEffect(() => {
@@ -188,6 +197,13 @@ export function BotView() {
       )}
 
       <StatusBar status={status} />
+
+      {origin && (
+        <p role="note" className="max-w-prose border-l-2 border-primary pl-xs text-body-md text-ink">
+          These settings come from the lead-lag guide for {origin.leader} → {origin.follower}: the same entry, exits, size, and
+          risk limits it lists. Paper trades only. {PAPER_CAVEAT}
+        </p>
+      )}
 
       <div className="grid gap-md lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <Panel id="settings" label={running ? 'Running. Stop to change settings.' : 'Choose and start'} title="Strategy">

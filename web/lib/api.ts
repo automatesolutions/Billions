@@ -11,12 +11,15 @@ import type {
   LeadLagPair,
   LeadLagResult,
   LeadLagSource,
+  MarketState,
   OutliersResponse,
   QuantInterval,
   QuantResponse,
   QuoteResponse,
   ScanEstimate,
   ScanStatus,
+  SlowBadNewsResponse,
+  SlowBadNewsStock,
   Strategy,
 } from '@/types/api';
 
@@ -78,6 +81,15 @@ export function getWatching(init?: Parameters<typeof get>[1]) {
   return get<{ watching: { ticker: string; interval: QuantInterval }[]; max: number }>('/api/v1/quant/watching', { cache: 'no-store', ...init });
 }
 
+/** The latest weekly slow-bad-news run. Read-only: the API has no endpoint that starts a download. */
+export function getSlowBadNews(init?: Parameters<typeof get>[1]) {
+  return get<SlowBadNewsResponse>('/api/v1/slow-bad-news', { cache: 'no-store', ...init });
+}
+
+export function getSlowBadNewsStock(ticker: string, init?: Parameters<typeof get>[1]) {
+  return get<SlowBadNewsStock>(`/api/v1/slow-bad-news/stock/${encodeURIComponent(ticker)}`, { cache: 'no-store', ...init });
+}
+
 export function setWatch(ticker: string, interval: QuantInterval, on: boolean) {
   return get<{ watching: boolean }>(`/api/v1/quant/${encodeURIComponent(ticker)}/watch?interval=${interval}`, { method: on ? 'POST' : 'DELETE' });
 }
@@ -113,7 +125,7 @@ export const analyzePair = (body: AnalyzeRequest) => send<LeadLagResult>('/api/v
 export const getLeadLagResults = () =>
   send<{ run_date: string | null; results: LeadLagResult[]; scan: ScanStatus | null }>('/api/v1/lead-lag/results', 'GET');
 export const getPairHistory = (a: string, b: string) =>
-  send<{ pair_key: string; history: LeadLagResult[]; latest: LeadLagResult | null }>(
+  send<{ pair_key: string; history: LeadLagResult[]; latest: LeadLagResult | null; market?: MarketState }>(
     `/api/v1/lead-lag/pairs/${encodeURIComponent(a)}/${encodeURIComponent(b)}`,
     'GET',
   );

@@ -37,3 +37,18 @@ export function nearestIndex(positions: number[], x: number): number {
 export function pathFrom(points: [number, number][]): string {
   return points.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join('');
 }
+
+/**
+ * Like niceTicks, but the first and last tick always reach past the data, so a line can't run off the chart.
+ * niceTicks only returns ticks inside [min, max].
+ */
+export function coveringTicks(min: number, max: number, count = 5): number[] {
+  const ticks = niceTicks(min, max, count);
+  if (ticks.length < 2) return ticks.length ? [ticks[0] - 1, ticks[0], ticks[0] + 1] : [];
+  const step = ticks[1] - ticks[0];
+  const decimals = Math.max(0, -Math.floor(Math.log10(step)) + 1);
+  const round = (v: number) => Number(v.toFixed(decimals)) + 0;
+  if (ticks[0] > min + 1e-12) ticks.unshift(round(ticks[0] - step));
+  if (ticks[ticks.length - 1] < max - 1e-12) ticks.push(round(ticks[ticks.length - 1] + step));
+  return ticks;
+}
