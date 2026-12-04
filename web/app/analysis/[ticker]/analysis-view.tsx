@@ -147,7 +147,7 @@ function FullAnalysis({ data }: { data: AnalysisOk }) {
         <Validation data={data} />
       </Panel>
 
-      <div className="grid gap-md lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-md lg:grid-cols-2">
         <CostCheck data={data} spreadBps={spreadBps} />
         <Microstructure state={quote} />
       </div>
@@ -163,7 +163,7 @@ function SignalSummary({ data }: { data: AnalysisOk }) {
   const regime = signal.regime;
   return (
     <Panel id="signal" label={signal.forecast_for ? `Next session · ${dateET(signal.forecast_for)}` : 'Latest'} title="Signal">
-      <div className="grid gap-md lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-md lg:grid-cols-3">
         <div data-reveal className="flex flex-col gap-xs lg:col-span-2">
           <div className="flex flex-wrap items-center gap-xs">
             <Direction value={signal.direction} className="text-display-md" muted={!baseline.beats_random} />

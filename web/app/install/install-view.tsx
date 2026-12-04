@@ -33,7 +33,7 @@ export function InstallView() {
         </div>
       )}
 
-      <div className="grid gap-md md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-md md:grid-cols-2">
         {sections.map(({ id, key }) => {
           const guide = INSTALL_STEPS[key];
           return (

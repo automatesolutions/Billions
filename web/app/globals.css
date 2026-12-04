@@ -50,6 +50,7 @@
   /* Component sizes (not spacing) */
   --spacing-chart: 360px;
   --spacing-nav: 64px;
+  --spacing-tabbar: 56px;
   --spacing-hero: 720px;
 
   /* Radius: sharp by default */
@@ -123,6 +124,11 @@
 }
 
 @layer base {
+  /* Browsers size a fieldset to its widest child by default, which pushes forms past a phone screen. */
+  fieldset {
+    min-width: 0;
+  }
+
   html {
     background-color: var(--color-canvas);
     color-scheme: dark;

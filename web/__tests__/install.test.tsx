@@ -78,7 +78,7 @@ describe('InstallBar', () => {
     setUserAgent(IPHONE);
     const { InstallBar } = await import('@/components/install-bar');
     const { unmount } = render(<InstallBar />);
-    const link = await screen.findByRole('link', { name: 'How to install' });
+    const link = await screen.findByRole('link', { name: 'Install' });
     expect(link).toHaveAttribute('href', '/install#iphone');
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Close the install bar' }));
@@ -88,14 +88,14 @@ describe('InstallBar', () => {
 
     render(<InstallBar />);
     await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByRole('link', { name: 'How to install' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Install' })).not.toBeInTheDocument();
   });
 
   it('points Android to the Android steps', async () => {
     setUserAgent(ANDROID);
     const { InstallBar } = await import('@/components/install-bar');
     render(<InstallBar />);
-    expect(await screen.findByRole('link', { name: 'How to install' })).toHaveAttribute('href', '/install#android');
+    expect(await screen.findByRole('link', { name: 'Install' })).toHaveAttribute('href', '/install#android');
   });
 
   it('stays hidden inside the installed app and on desktop', async () => {
@@ -104,14 +104,14 @@ describe('InstallBar', () => {
     setStandalone(true);
     const { unmount } = render(<InstallBar />);
     await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByRole('link', { name: 'How to install' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Install' })).not.toBeInTheDocument();
     unmount();
 
     setStandalone(false);
     setUserAgent(WINDOWS);
     render(<InstallBar />);
     await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByRole('link', { name: 'How to install' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Install' })).not.toBeInTheDocument();
   });
 
   it('opens the browser install dialog when Chrome offers one', async () => {
@@ -125,7 +125,7 @@ describe('InstallBar', () => {
     });
     window.dispatchEvent(event);
 
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Install app' }));
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Install' }));
     expect(prompt).toHaveBeenCalledOnce();
   });
 });
@@ -140,5 +140,18 @@ describe('Install page', () => {
     await screen.findByText('Your phone');
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Android', 'iPhone and iPad']);
     expect(headings).toHaveLength(2);
+  });
+});
+
+describe('TabBar', () => {
+  it('shows all five sections and marks the current one', async () => {
+    pathname = '/quant/AAPL';
+    const { TabBar } = await import('@/components/tab-bar');
+    render(<TabBar />);
+    const nav = screen.getByRole('navigation', { name: 'Sections' });
+    const links = nav.querySelectorAll('a');
+    expect([...links].map((a) => a.textContent)).toEqual(['Outliers', 'Quant', 'Lead-lag', 'Bot', 'Methods']);
+    expect(screen.getByRole('link', { name: 'Quant' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Bot' })).not.toHaveAttribute('aria-current');
   });
 });

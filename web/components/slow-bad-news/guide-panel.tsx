@@ -53,7 +53,7 @@ export function SlowBadNewsGuide({ data }: { data: SlowBadNewsOk }) {
         />
       )}
 
-      <ol className="grid gap-sm md:grid-cols-2">
+      <ol className="grid grid-cols-1 gap-sm md:grid-cols-2">
         {steps.map((step, i) => (
           <li key={step.title} className="flex gap-xs border-l-2 border-hairline pl-xs">
             <span aria-hidden className="tabular text-title-md text-primary">
